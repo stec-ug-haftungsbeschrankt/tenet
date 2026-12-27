@@ -12,7 +12,7 @@
 //! ## Examples
 //!
 //! ```no_run
-//! use stec_tenet::{Tenet, Tenant, User, encryption_modes::EncryptionModes};
+//! use stec_tenet::{NewUser, Tenet};
 //!
 //! // Initialize the Tenet instance with a database connection
 //! let tenet = Tenet::new("postgres://user:password@localhost/mydb".to_string());
@@ -21,15 +21,7 @@
 //! let tenant = tenet.create_tenant("My Company".to_string()).unwrap();
 //!
 //! // Create a user and add it to the tenant
-//! let user = User::new(
-//!     "admin@example.com".to_string(),
-//!     "Admin User".to_string(),
-//!     "secure_password".to_string(),
-//!     EncryptionModes::Argon2,
-//!     "admin@example.com".to_string(),
-//!     true,
-//!     tenant.id
-//! );
+//! let user = NewUser::new("admin@example.com", "Admin User", "secure_password");
 //! let created_user = tenant.add_user(&user).unwrap();
 //! ```
 
@@ -306,23 +298,26 @@ impl Tenet {
     ///
     /// # Errors
     ///
-    /// Returns a `TenetError` if the deletion fails.
+    /// Returns [`TenetError::NotFoundError`] if there is no such tenant and another
+    /// `TenetError` if the deletion fails.
     pub fn delete_tenant(&self, tenant_id: uuid::Uuid) -> Result<(), TenetError> {
-        DbTenant::delete(&self.pool, tenant_id)?;
-        Ok(())
+        DbTenant::delete(&self.pool, tenant_id)
     }
 }
 
 
 #[cfg(test)]
+mod security_tests;
+
+#[cfg(test)]
 mod tests {
     use testcontainers_modules::postgres::Postgres;
     use testcontainers_modules::testcontainers::runners::SyncRunner;
-    use crate::{application_type::ApplicationType, encryption_modes::EncryptionModes, role_type::RoleType, user::User};
+    use crate::{application_type::ApplicationType, encryption_modes::EncryptionModes, role_type::RoleType, user::NewUser};
 
     use super::*;
 
-    fn test_harness(test_code: impl Fn(String)) {
+    pub(crate) fn test_harness(test_code: impl Fn(String)) {
         let node = Postgres::default().start().expect("Unable to start container");
 
         let host = node.get_host().unwrap();
@@ -448,23 +443,16 @@ mod tests {
 
             let tenant = tenet.create_tenant("TenantTitle".to_string()).unwrap();
 
-            let user = User::new(
-                "someone@something.de".to_string(),
-                "Danny Crane".to_string(), 
-                "password".to_string(), 
-                EncryptionModes::Argon2, 
-                "someone@something.de".to_string(), 
-                true, 
-                tenant.id);
+            let user = NewUser { email_verified: true, ..NewUser::new("someone@something.de".to_string(), "Danny Crane".to_string(), "password".to_string()) };
 
             let created_user = tenant.add_user(&user).unwrap();
 
-            assert_eq!(user.username, created_user.username);
+            assert_eq!(user.email, created_user.username);
             assert_eq!(user.full_name, created_user.full_name);
             assert_eq!(user.encryption_mode, created_user.encryption_mode);
             assert_eq!(user.email, created_user.email);
             assert_eq!(user.email_verified, created_user.email_verified);
-            assert_eq!(user.db_tenant_id, created_user.db_tenant_id);
+            assert_eq!(Some(tenant.id), created_user.db_tenant_id);
 
             let get_user = tenant.get_user_by_id(created_user.id).unwrap();
             
@@ -507,14 +495,7 @@ mod tests {
             let application = Application::new(ApplicationType::Shop, storage.id, tenant.id);
             let created_application = tenant.add_application(&application).unwrap();
 
-            let user = User::new(
-                "someone@something.de".to_string(),
-                "Danny Crane".to_string(), 
-                "password".to_string(), 
-                EncryptionModes::Argon2, 
-                "someone@something.de".to_string(), 
-                true, 
-                tenant.id);
+            let user = NewUser { email_verified: true, ..NewUser::new("someone@something.de".to_string(), "Danny Crane".to_string(), "password".to_string()) };
             let created_user = tenant.add_user(&user).unwrap();
 
             let role = Role::new(RoleType::Administrator, created_user.id, created_application.id, tenant.id);
@@ -590,15 +571,7 @@ mod tests {
 
             // Create a user for the tenant
             let email = "test.user@example.com".to_string();
-            let user = User::new(
-                email.clone(),
-                "Test User".to_string(),
-                "password123".to_string(),
-                EncryptionModes::Argon2,
-                email.clone(),
-                true,
-                tenant.id
-            );
+            let user = NewUser { email_verified: true, ..NewUser::new(email.clone(), "Test User".to_string(), "password123".to_string()) };
             let created_user = tenant.add_user(&user).unwrap();
 
             // Fetch tenant by username
@@ -618,22 +591,15 @@ mod tests {
 
             // Create a user with a known password
             let password = "secure_password123".to_string();
-            let user = User::new(
-                "password.test@example.com".to_string(),
-                "Password Tester".to_string(),
-                password.clone(),
-                EncryptionModes::Argon2,
-                "password.test@example.com".to_string(),
-                true,
-                tenant.id
-            );
+            let user = NewUser { email_verified: true, ..NewUser::new("password.test@example.com".to_string(), "Password Tester".to_string(), password.clone()) };
             let created_user = tenant.add_user(&user).unwrap();
 
             // Verify correct password works
-            assert!(created_user.verify_password(&password).unwrap());
+            let authenticated = tenant.authenticate_user(user.email.clone(), password.clone()).unwrap();
+            assert_eq!(created_user.id, authenticated.id);
 
             // Verify incorrect password fails
-            assert!(!created_user.verify_password("wrong_password").unwrap());
+            assert!(tenant.authenticate_user(user.email.clone(), "wrong_password".to_string()).is_none());
         });
     }
 
@@ -651,15 +617,7 @@ mod tests {
             let application = tenant.add_application(&application).unwrap();
 
             // Create a user
-            let user = User::new(
-                "role.test@example.com".to_string(),
-                "Role Tester".to_string(),
-                "password".to_string(),
-                EncryptionModes::Argon2,
-                "role.test@example.com".to_string(),
-                true,
-                tenant.id
-            );
+            let user = NewUser { email_verified: true, ..NewUser::new("role.test@example.com".to_string(), "Role Tester".to_string(), "password".to_string()) };
             let user = tenant.add_user(&user).unwrap();
 
             // Initially user should have no roles

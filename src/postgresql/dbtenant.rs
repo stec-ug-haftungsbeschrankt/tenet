@@ -11,7 +11,7 @@ use diesel::prelude::*;
 
 use crate::TenetError;
 use crate::schema::tenants;
-use super::database;
+use super::{database, require_affected};
 use super::database::Pool;
 
 
@@ -84,14 +84,14 @@ impl DbTenant {
         Ok(db_tenant)
     }
 
-    pub fn delete(pool: &Pool, id: Uuid) -> Result<usize, TenetError> {
+    pub fn delete(pool: &Pool, id: Uuid) -> Result<(), TenetError> {
         let mut connection = database::connection(pool)?;
 
         let res = diesel::delete(
                 tenants::table.filter(tenants::id.eq(id))
             )
             .execute(&mut connection)?;
-        Ok(res)
+        require_affected(res)
     }
 }
 
