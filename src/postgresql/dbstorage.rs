@@ -8,7 +8,7 @@ use diesel::{
 };
 use diesel::prelude::*;
 
-use super::database;
+use super::{database, require_affected};
 use super::database::Pool;
 use super::dbtenant::DbTenant;
 use crate::TenetError;
@@ -93,23 +93,31 @@ impl DbStorage {
         Ok(db_storage)
     }
 
-    pub fn update(pool: &Pool, id: Uuid, storage: DbStorageMessage) -> Result<Self, TenetError> {
+    /// Updates a record of the given tenant. The record cannot be moved to another tenant.
+    #[allow(dead_code)] // no public update API yet, see issue #23
+    pub fn update(pool: &Pool, tenant_id: Uuid, id: Uuid, mut storage: DbStorageMessage) -> Result<Self, TenetError> {
         let mut connection = database::connection(pool)?;
+        storage.db_tenant_id = Some(tenant_id);
 
-        let updated_storage = diesel::update(storages::table)
+        diesel::update(storages::table)
             .filter(storages::id.eq(id))
+            .filter(storages::db_tenant_id.eq(tenant_id))
             .set(storage)
-            .get_result(&mut connection)?;
-        Ok(updated_storage)
+            .get_result(&mut connection)
+            .optional()?
+            .ok_or(TenetError::NotFoundError)
     }
 
-    pub fn delete(pool: &Pool, id: Uuid) -> Result<usize, TenetError> {
+    /// Deletes a record of the given tenant.
+    pub fn delete(pool: &Pool, tenant_id: Uuid, id: Uuid) -> Result<(), TenetError> {
         let mut connection = database::connection(pool)?;
 
-        let result = diesel::delete(
-            storages::table.filter(storages::id.eq(id))
+        let affected = diesel::delete(
+            storages::table
+                .filter(storages::id.eq(id))
+                .filter(storages::db_tenant_id.eq(tenant_id))
             )
             .execute(&mut connection)?;
-        Ok(result)
+        require_affected(affected)
     }
 }

@@ -3,8 +3,8 @@ use chrono::{Utc, NaiveDateTime};
 use crate::{
     error::TenetError,
     postgresql::database::Pool,
-    user::User,
-    postgresql::{dbtenant::DbTenant, dbuser::{DbUser, DbUserMessage},
+    user::{NewUser, User},
+    postgresql::{require_found, dbtenant::DbTenant, dbuser::{DbUser, DbUserMessage},
     dbapplication::{DbApplication, DbApplicationMessage},
     dbrole::{DbRole, DbRoleMessage},
     dbstorage::{DbStorage, DbStorageMessage}},
@@ -71,14 +71,15 @@ impl Tenant {
         Vec::new()
     }
 
-    pub fn add_user(&self, user: &User) -> Result<User, TenetError> {
+    /// Creates a user in this tenant and stores the Argon2 hash of its password.
+    pub fn add_user(&self, user: &NewUser) -> Result<User, TenetError> {
         let user_message = DbUserMessage {
             email: user.email.clone(),
             email_verified: user.email_verified,
             password: user.password.clone(),
             encryption_mode: user.encryption_mode.to_string(),
             full_name: user.full_name.clone(),
-            db_tenant_id: user.db_tenant_id
+            db_tenant_id: Some(self.id)
         };
         let created_user = DbUser::create(&self.pool, user_message)?;
 
@@ -90,23 +91,29 @@ impl Tenant {
         Ok(User::from(&user))
     }
 
+    /// Deletes a user of this tenant.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::NotFoundError`] if this tenant has no such user.
     pub fn delete_user(&self, user_id: uuid::Uuid) -> Result<(), TenetError> {
-        DbUser::delete(&self.pool, user_id)?;
-        Ok(())
+        DbUser::delete(&self.pool, self.id, user_id)
     }
 
     pub fn contains_username(&self, username: String) -> bool {
         DbUser::find_by_tenant_and_email(&self.pool, self.id, username).is_ok()
     }
 
-    pub fn set_user_verified(&self, user_id: uuid::Uuid) -> bool {
-        if let Ok(user) = DbUser::find(&self.pool, self.id, user_id) {
-            let user_message = DbUserMessage::from(user);
-            return DbUser::update(&self.pool, user_id, user_message).is_ok();
-        }
-        false
+    /// Marks the e-mail address of a user of this tenant as verified.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::NotFoundError`] if this tenant has no such user.
+    pub fn set_user_verified(&self, user_id: uuid::Uuid) -> Result<(), TenetError> {
+        DbUser::set_verified(&self.pool, self.id, user_id)
     }
 
+    /// Returns the user if the password matches, without its password hash.
     pub fn authenticate_user(&self, username: String, password: String) -> Option<User> {
         if let Ok(user) = DbUser::find_by_tenant_and_email(&self.pool, self.id, username) {
             if let Ok(verified) = user.verify_password(&password) {
@@ -131,20 +138,35 @@ impl Tenant {
         Ok(Application::from(&application))
     }
 
+    /// Creates an application in this tenant.
+    ///
+    /// `id`, timestamps and `db_tenant_id` of the passed value are ignored.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::NotFoundError`] if `storage_id` is not a storage of this tenant.
     pub fn add_application(&self, application: &Application) -> Result<Application, TenetError> {
+        if let Some(storage_id) = application.storage_id {
+            require_found(DbStorage::find(&self.pool, self.id, storage_id))?;
+        }
+
         let application_message = DbApplicationMessage {
             application_type: application.application_type.to_string(),
             storage_id: application.storage_id,
-            db_tenant_id: application.db_tenant_id
+            db_tenant_id: Some(self.id)
         };
         let created_application = DbApplication::create(&self.pool, application_message)?;
 
         Ok(Application::from(&created_application))
     }
 
+    /// Deletes a application of this tenant.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::NotFoundError`] if this tenant has no such application.
     pub fn delete_application(&self, application_id: uuid::Uuid) -> Result<(), TenetError> {
-        DbApplication::delete(&self.pool, application_id)?;
-        Ok(())
+        DbApplication::delete(&self.pool, self.id, application_id)
     }
 
     /* Storage */
@@ -160,6 +182,9 @@ impl Tenant {
         Ok(Storage::from(&storage))
     }
 
+    /// Creates a storage in this tenant.
+    ///
+    /// `id`, timestamps and `db_tenant_id` of the passed value are ignored.
     pub fn add_storage(&self, storage: &Storage) -> Result<Storage, TenetError> {
         let storage_message = DbStorageMessage {
             storage_type: storage.storage_type.to_string(),
@@ -167,16 +192,20 @@ impl Tenant {
             connection_string: storage.connection_string.clone(),
             schema: storage.schema.clone(),
             table_prefix: storage.table_prefix.clone(),
-            db_tenant_id: storage.db_tenant_id
+            db_tenant_id: Some(self.id)
         };
         let created_storage = DbStorage::create(&self.pool, storage_message)?;
 
         Ok(Storage::from(&created_storage))
     }
 
+    /// Deletes a storage of this tenant.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::NotFoundError`] if this tenant has no such storage.
     pub fn delete_storage(&self, storage_id: uuid::Uuid) -> Result<(), TenetError> {
-        DbStorage::delete(&self.pool, storage_id)?;
-        Ok(())
+        DbStorage::delete(&self.pool, self.id, storage_id)
     }
 
     /* Roles */
@@ -192,21 +221,40 @@ impl Tenant {
         Ok(Role::from(&role))
     }
 
+    /// Creates a role in this tenant.
+    ///
+    /// `id`, timestamps and `db_tenant_id` of the passed value are ignored.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::NotFoundError`] if `user_id` or `application_id`
+    /// does not belong to this tenant.
     pub fn add_role(&self, role: &Role) -> Result<Role, TenetError> {
+        if let Some(user_id) = role.user_id {
+            require_found(DbUser::find(&self.pool, self.id, user_id))?;
+        }
+        if let Some(application_id) = role.application_id {
+            require_found(DbApplication::find(&self.pool, self.id, application_id))?;
+        }
+
         let role_message = DbRoleMessage {
             role_type: role.role_type.to_string(),
             user_id: role.user_id,
             application_id: role.application_id,
-            db_tenant_id: role.db_tenant_id
+            db_tenant_id: Some(self.id)
         };
         let created_role = DbRole::create(&self.pool, role_message)?;
 
         Ok(Role::from(&created_role))
     }
 
+    /// Deletes a role of this tenant.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::NotFoundError`] if this tenant has no such role.
     pub fn delete_role(&self, role_id: uuid::Uuid) -> Result<(), TenetError> {
-        DbRole::delete(&self.pool, role_id)?;
-        Ok(())
+        DbRole::delete(&self.pool, self.id, role_id)
     }
 
     pub fn get_roles_for_user(&self, user_id: uuid::Uuid) -> Result<Vec<Role>, TenetError> {

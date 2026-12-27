@@ -8,7 +8,7 @@ use diesel::{
 };
 use diesel::prelude::*;
 
-use super::database;
+use super::{database, require_affected};
 use super::database::Pool;
 use super::dbtenant::DbTenant;
 use crate::TenetError;
@@ -99,23 +99,31 @@ impl DbRole {
         Ok(db_role)
     }
 
-    pub fn update(pool: &Pool, id: Uuid, role: DbRoleMessage) -> Result<Self, TenetError> {
+    /// Updates a record of the given tenant. The record cannot be moved to another tenant.
+    #[allow(dead_code)] // no public update API yet, see issue #23
+    pub fn update(pool: &Pool, tenant_id: Uuid, id: Uuid, mut role: DbRoleMessage) -> Result<Self, TenetError> {
         let mut connection = database::connection(pool)?;
+        role.db_tenant_id = Some(tenant_id);
 
-        let updated_role = diesel::update(roles::table)
+        diesel::update(roles::table)
             .filter(roles::id.eq(id))
+            .filter(roles::db_tenant_id.eq(tenant_id))
             .set(role)
-            .get_result(&mut connection)?;
-        Ok(updated_role)
+            .get_result(&mut connection)
+            .optional()?
+            .ok_or(TenetError::NotFoundError)
     }
 
-    pub fn delete(pool: &Pool, id: Uuid) -> Result<usize, TenetError> {
+    /// Deletes a record of the given tenant.
+    pub fn delete(pool: &Pool, tenant_id: Uuid, id: Uuid) -> Result<(), TenetError> {
         let mut connection = database::connection(pool)?;
 
-        let result = diesel::delete(
-            roles::table.filter(roles::id.eq(id))
+        let affected = diesel::delete(
+            roles::table
+                .filter(roles::id.eq(id))
+                .filter(roles::db_tenant_id.eq(tenant_id))
             )
             .execute(&mut connection)?;
-        Ok(result)
+        require_affected(affected)
     }
 }

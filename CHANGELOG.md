@@ -1,0 +1,54 @@
+# Changelog
+
+## 0.4.0
+
+### Security
+
+- `delete_user`, `delete_application`, `delete_storage` and `delete_role` only
+  affect records of their own tenant ([#13]).
+- `add_*` always uses the tenant of the handle and rejects references to records
+  of other tenants; the database enforces this with composite foreign keys ([#14]).
+- Password hashes are no longer part of any public type ([#15]).
+
+### Fixed
+
+- `set_user_verified` now sets `email_verified` ([#16]).
+
+### Breaking changes
+
+- `Tenant::add_user` takes a `NewUser` instead of a `User`. The separate
+  `username` argument is gone; it was never stored (the username is the e-mail).
+- `User::new`, `User::password` and `User::verify_password` are removed. Use
+  `NewUser::new` and `Tenant::authenticate_user`.
+- `Tenant::set_user_verified` returns `Result<(), TenetError>` instead of `bool`.
+- `delete_*` and `Tenet::delete_tenant` return `TenetError::NotFoundError` for
+  unknown IDs instead of `Ok(())`.
+
+### Upgrading
+
+A new migration adds the composite foreign keys. It runs, as usual, in
+`Tenet::new` / `Tenet::try_new`. If existing rows reference another tenant, the
+migration stops with a message that starts with
+`tenet: cross-tenant references found` and changes nothing. Find the rows with:
+
+```sql
+SELECT a.* FROM applications a JOIN storages s ON s.id = a.storage_id
+WHERE a.db_tenant_id IS NOT NULL AND s.db_tenant_id IS DISTINCT FROM a.db_tenant_id;
+
+SELECT r.* FROM roles r JOIN users u ON u.id = r.user_id
+WHERE r.db_tenant_id IS NOT NULL AND u.db_tenant_id IS DISTINCT FROM r.db_tenant_id;
+
+SELECT r.* FROM roles r JOIN applications a ON a.id = r.application_id
+WHERE r.db_tenant_id IS NOT NULL AND a.db_tenant_id IS DISTINCT FROM r.db_tenant_id;
+```
+
+Such rows may have been created by exploiting [#14], so check them before you
+delete or reassign them. The migration cannot detect records that were created
+entirely inside a foreign tenant (for example an unexpected administrator):
+review users and roles if untrusted input reached `add_*`. Password hashes may
+also have ended up in logs or API responses ([#15]).
+
+[#13]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/13
+[#14]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/14
+[#15]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/15
+[#16]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/16

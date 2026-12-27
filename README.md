@@ -52,7 +52,7 @@ The following encryption method is used for passwords:
 ## Example
 
 ```rust
-use stec_tenet::{Tenet, User, encryption_modes::EncryptionModes};
+use stec_tenet::{NewUser, Tenet};
 
 // Initialize Tenet with a database connection
 let tenet = Tenet::new("postgres://user:password@localhost/mydb".to_string());
@@ -61,15 +61,7 @@ let tenet = Tenet::new("postgres://user:password@localhost/mydb".to_string());
 let tenant = tenet.create_tenant("My Company".to_string()).unwrap();
 
 // Create a user and add it to the tenant
-let user = User::new(
-    "admin@example.com".to_string(),
-    "Admin User".to_string(),
-    "secure_password".to_string(),
-    EncryptionModes::Argon2,
-    "admin@example.com".to_string(),
-    true,
-    tenant.id
-);
+let user = NewUser::new("admin@example.com", "Admin User", "secure_password");
 let created_user = tenant.add_user(&user).unwrap();
 ```
 
@@ -83,6 +75,26 @@ processes or pods) can start at the same time against a fresh or freshly
 upgraded database. `Tenet::new()` panics on failure; use `Tenet::try_new()` to
 get a `Result<Tenet, TenetError>` instead. The connection string is logged with
 its credentials redacted.
+
+## Tenant isolation
+
+All reads and writes through a `Tenant` handle are limited to that tenant:
+
+- `add_*` always stores the handle's tenant ID. A `db_tenant_id` passed in is ignored.
+- Referencing another tenant's storage, user or application returns
+  `TenetError::NotFoundError`. Composite foreign keys enforce the same in the database.
+- `delete_*` and `set_user_verified` return `TenetError::NotFoundError` if the
+  tenant has no record with that ID.
+
+Deciding who may call these methods is up to the application.
+
+## Passwords
+
+`NewUser` is the only type that carries a password. It cannot be serialized and
+its `Debug` output is redacted. `User` contains neither password nor hash; check
+a password with `Tenant::authenticate_user`.
+
+Upgrading from 0.3.x? See [CHANGELOG.md](CHANGELOG.md).
 
 ## Testing
 

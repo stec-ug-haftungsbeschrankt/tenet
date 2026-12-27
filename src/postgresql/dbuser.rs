@@ -1,6 +1,5 @@
 use chrono::{NaiveDateTime, Utc};
 use uuid::Uuid;
-use serde::{Serialize, Deserialize};
 use diesel::{
     self,
     Queryable,
@@ -10,7 +9,7 @@ use diesel::prelude::*;
 use argon2::Config;
 use rand::RngExt;
 
-use super::database;
+use super::{database, require_affected};
 use super::database::Pool;
 use super::dbtenant::DbTenant;
 use crate::TenetError;
@@ -18,9 +17,6 @@ use crate::schema::users;
 
 
 
-#[derive(Serialize, Deserialize, PartialEq, AsChangeset)]
-#[diesel(belongs_to(DbTenant))]
-#[diesel(table_name = users)]
 pub struct DbUserMessage {
     pub email: String,
     pub email_verified: bool,
@@ -32,14 +28,14 @@ pub struct DbUserMessage {
 
 
 
-#[derive(Debug, Serialize, Deserialize, Identifiable, Associations, PartialEq, Queryable, Insertable)]
+// Deliberately neither `Debug` nor `Serialize`: `password` holds the hash.
+#[derive(Identifiable, Associations, PartialEq, Queryable, Insertable)]
 #[diesel(belongs_to(DbTenant))]
 #[diesel(table_name = users)]
 pub struct DbUser {
     pub id: uuid::Uuid,
     pub email: String,
     pub email_verified: bool,
-    #[serde(skip_serializing)]
     pub password: String,
     pub encryption_mode: String,
     pub full_name: String,
@@ -64,20 +60,6 @@ impl From<DbUserMessage> for DbUser {
         }
     }
 }
-
-impl From<DbUser> for DbUserMessage {
-    fn from(user: DbUser) -> Self {
-        DbUserMessage {
-            email: user.email,
-            email_verified: user.email_verified,
-            password: user.password,
-            encryption_mode: user.encryption_mode,
-            full_name: user.full_name,
-            db_tenant_id: user.db_tenant_id
-        }
-    }
-}
-
 
 impl DbUser {
     pub fn find_by_tenant(pool: &Pool, tenant_id: Uuid) -> Result<Vec<Self>, TenetError> {
@@ -124,24 +106,32 @@ impl DbUser {
         Ok(db_user)
     }
 
-    pub fn update(pool: &Pool, id: Uuid, user: DbUserMessage) -> Result<Self, TenetError> {
-        let mut conn = database::connection(pool)?;
+    /// Marks the e-mail address of a user of the given tenant as verified.
+    pub fn set_verified(pool: &Pool, tenant_id: Uuid, id: Uuid) -> Result<(), TenetError> {
+        let mut connection = database::connection(pool)?;
 
-        let user = diesel::update(users::table)
+        let affected = diesel::update(users::table)
             .filter(users::id.eq(id))
-            .set(user)
-            .get_result(&mut conn)?;
-        Ok(user)
+            .filter(users::db_tenant_id.eq(tenant_id))
+            .set((
+                users::email_verified.eq(true),
+                users::updated_at.eq(Utc::now().naive_utc()),
+            ))
+            .execute(&mut connection)?;
+        require_affected(affected)
     }
 
-    pub fn delete(pool: &Pool, id: Uuid) -> Result<usize, TenetError> {
-        let mut conn = database::connection(pool)?;
+    /// Deletes a user of the given tenant.
+    pub fn delete(pool: &Pool, tenant_id: Uuid, id: Uuid) -> Result<(), TenetError> {
+        let mut connection = database::connection(pool)?;
 
-        let res = diesel::delete(
-            users::table.filter(users::id.eq(id))
+        let affected = diesel::delete(
+            users::table
+                .filter(users::id.eq(id))
+                .filter(users::db_tenant_id.eq(tenant_id))
             )
-            .execute(&mut conn)?;
-        Ok(res)
+            .execute(&mut connection)?;
+        require_affected(affected)
     }
 
     fn hash_password(&mut self) -> Result<(), TenetError> {
