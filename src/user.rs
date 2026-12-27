@@ -2,8 +2,7 @@ use std::str::FromStr;
 
 use chrono::NaiveDateTime;
 
-use crate::{postgresql::dbuser::DbUser, encryption_modes::EncryptionModes};
-
+use crate::{encryption_modes::EncryptionModes, postgresql::dbuser::DbUser};
 
 /// A stored user, as returned by [`crate::Tenant`].
 ///
@@ -19,18 +18,17 @@ pub struct User {
     pub full_name: String,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub db_tenant_id: Option<uuid::Uuid>
+    pub db_tenant_id: Option<uuid::Uuid>,
 }
-
 
 impl From<&DbUser> for User {
     fn from(value: &DbUser) -> Self {
-        User { 
-            id: value.id, 
+        User {
+            id: value.id,
             username: value.email.clone(), // We do not have a concept of username at the moment, we just use email
-            encryption_mode: EncryptionModes::from_str(&value.encryption_mode).unwrap(), 
-            email: value.email.clone(), 
-            email_verified: value.email_verified, 
+            encryption_mode: EncryptionModes::from_str(&value.encryption_mode).unwrap(),
+            email: value.email.clone(),
+            email_verified: value.email_verified,
             full_name: value.full_name.clone(),
             created_at: value.created_at,
             updated_at: value.updated_at,
@@ -55,7 +53,11 @@ pub struct NewUser {
 
 impl NewUser {
     /// Creates a new, not yet verified user with Argon2 password hashing.
-    pub fn new(email: impl Into<String>, full_name: impl Into<String>, password: impl Into<String>) -> Self {
+    pub fn new(
+        email: impl Into<String>,
+        full_name: impl Into<String>,
+        password: impl Into<String>,
+    ) -> Self {
         NewUser {
             email: email.into(),
             full_name: full_name.into(),

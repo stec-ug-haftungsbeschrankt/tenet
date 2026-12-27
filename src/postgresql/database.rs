@@ -1,10 +1,9 @@
-use diesel::{PgConnection, RunQueryDsl};
 use diesel::r2d2::ConnectionManager;
+use diesel::{PgConnection, RunQueryDsl};
 use log::info;
 
-use diesel_migrations::EmbeddedMigrations;
-use crate::diesel_migrations::MigrationHarness;
 use crate::error::TenetError;
+use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 
 /// Connection pool type backing a [`crate::Tenet`] instance.
 ///
@@ -62,7 +61,10 @@ fn run_migrations_locked(connection: &mut PgConnection) -> Result<(), TenetError
 /// any pending migrations against it.
 pub fn build_pool(connection_string: &str) -> Result<Pool, TenetError> {
     info!("Initializing Tenet Database");
-    info!("Tenet connection string: {}", redact_connection_string(connection_string));
+    info!(
+        "Tenet connection string: {}",
+        redact_connection_string(connection_string)
+    );
 
     let manager = ConnectionManager::<PgConnection>::new(connection_string);
     let pool = Pool::new(manager)?;
@@ -102,16 +104,25 @@ mod tests {
 
     #[test]
     fn leaves_string_without_userinfo() {
-        assert_eq!("postgres://localhost/db", redact_connection_string("postgres://localhost/db"));
+        assert_eq!(
+            "postgres://localhost/db",
+            redact_connection_string("postgres://localhost/db")
+        );
     }
 
     #[test]
     fn does_not_treat_at_in_path_or_query_as_userinfo() {
-        assert_eq!("postgres://host/db?x=a@b", redact_connection_string("postgres://host/db?x=a@b"));
+        assert_eq!(
+            "postgres://host/db?x=a@b",
+            redact_connection_string("postgres://host/db?x=a@b")
+        );
     }
 
     #[test]
     fn redacts_unparseable_string_completely() {
-        assert_eq!("<redacted>", redact_connection_string("host=localhost password=secret"));
+        assert_eq!(
+            "<redacted>",
+            redact_connection_string("host=localhost password=secret")
+        );
     }
 }

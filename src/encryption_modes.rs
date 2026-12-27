@@ -1,18 +1,19 @@
-use std::{str::FromStr, fmt::Display};
+use std::{fmt::Display, str::FromStr};
 
-#[derive(Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize, PartialEq, PartialOrd)]
+#[derive(
+    Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize, PartialEq, PartialOrd,
+)]
 pub enum EncryptionModes {
-    Argon2
+    Argon2,
 }
-
 
 impl FromStr for EncryptionModes {
     type Err = ();
 
     fn from_str(input: &str) -> Result<EncryptionModes, Self::Err> {
         match input {
-            "Argon2"  => Ok(EncryptionModes::Argon2),
-            _      => Err(()),
+            "Argon2" => Ok(EncryptionModes::Argon2),
+            _ => Err(()),
         }
     }
 }

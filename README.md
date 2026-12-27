@@ -110,6 +110,17 @@ To run the tests, use the following command:
 > cargo nextest run
 ```
 
+Before opening a pull request, run what CI checks:
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo nextest run
+cargo test --doc
+```
+
+The minimum supported Rust version is 1.95.
+
 ## Releasing
 
 A push to `master` only runs the tests. To release, set the version in
