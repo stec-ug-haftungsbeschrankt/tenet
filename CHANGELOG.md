@@ -6,7 +6,16 @@
 
 - The down migrations can be run again ([#22]).
 
+### Breaking changes
+
+- Errors are no longer swallowed: `get_tenant_ids`, `get_users`, `get_user_ids`,
+  `get_applications`, `get_storages`, `get_roles` and `contains_username` return a
+  `Result`; `get_tenant_by_id` returns `Result<Tenant, _>` instead of an `Option` ([#31]).
+- `TenetError` is `#[non_exhaustive]`, has a new `AlreadyExists` variant, reports
+  missing rows as `NotFoundError` and includes the cause in its message ([#31]).
+
 [#22]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/22
+[#31]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/31
 
 ## 0.4.0
 

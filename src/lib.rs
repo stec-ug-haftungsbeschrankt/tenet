@@ -153,6 +153,10 @@ impl Tenet {
     ///
     /// A `Vec<Uuid>` containing the IDs of all tenants in the system.
     ///
+    /// # Errors
+    ///
+    /// Returns a `TenetError` if the database cannot be queried.
+    ///
     /// # Example
     ///
     /// ```no_run
@@ -161,11 +165,9 @@ impl Tenet {
     /// let tenet = Tenet::new("postgres://user:password@localhost/mydb".to_string());
     /// let tenant_ids = tenet.get_tenant_ids();
     /// ```
-    pub fn get_tenant_ids(&self) -> Vec<Uuid> {
-        if let Ok(tenants) = DbTenant::find_all(&self.pool) {
-            return tenants.iter().map(|t| t.id).collect();
-        }
-        Vec::new()
+    pub fn get_tenant_ids(&self) -> Result<Vec<Uuid>, TenetError> {
+        let tenants = DbTenant::find_all(&self.pool)?;
+        Ok(tenants.iter().map(|t| t.id).collect())
     }
 
     /// Finds a tenant ID for a user by their username.
@@ -220,12 +222,15 @@ impl Tenet {
     ///
     /// # Returns
     ///
-    /// An `Option<Tenant>` containing the tenant if found, otherwise `None`.
-    pub fn get_tenant_by_id(&self, tenant_id: uuid::Uuid) -> Option<Tenant> {
-        if let Ok(db_tenant) = DbTenant::find(&self.pool, tenant_id) {
-            return Some(Tenant::from_db(&db_tenant, self.pool.clone()));
-        }
-        None
+    /// The tenant.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::NotFoundError`] if there is no such tenant and another
+    /// `TenetError` if the database cannot be queried.
+    pub fn get_tenant_by_id(&self, tenant_id: uuid::Uuid) -> Result<Tenant, TenetError> {
+        let db_tenant = DbTenant::find(&self.pool, tenant_id)?;
+        Ok(Tenant::from_db(&db_tenant, self.pool.clone()))
     }
 
     /// Updates the title of a tenant.
@@ -315,6 +320,7 @@ mod tests {
     use testcontainers_modules::testcontainers::runners::SyncRunner;
 
     use super::*;
+    use diesel::{Connection, PgConnection, connection::SimpleConnection};
 
     pub(crate) fn test_harness(test_code: impl Fn(String)) {
         let node = Postgres::default()
@@ -372,10 +378,16 @@ mod tests {
         let tenant_b = tenet_b.create_tenant("Tenant B".to_string()).unwrap();
 
         // Each instance only sees the tenant created through itself.
-        assert!(tenet_a.get_tenant_by_id(tenant_a.id).is_some());
-        assert!(tenet_a.get_tenant_by_id(tenant_b.id).is_none());
-        assert!(tenet_b.get_tenant_by_id(tenant_b.id).is_some());
-        assert!(tenet_b.get_tenant_by_id(tenant_a.id).is_none());
+        assert!(tenet_a.get_tenant_by_id(tenant_a.id).is_ok());
+        assert!(matches!(
+            tenet_a.get_tenant_by_id(tenant_b.id),
+            Err(TenetError::NotFoundError)
+        ));
+        assert!(tenet_b.get_tenant_by_id(tenant_b.id).is_ok());
+        assert!(matches!(
+            tenet_b.get_tenant_by_id(tenant_a.id),
+            Err(TenetError::NotFoundError)
+        ));
 
         // Stopping the first container must not affect the second, still-running,
         // Tenet instance - this used to fail because both shared a single global pool.
@@ -437,14 +449,14 @@ mod tests {
         test_harness(|connection_string| {
             let tenet = Tenet::new(connection_string);
 
-            let precondition = tenet.get_tenant_ids();
+            let precondition = tenet.get_tenant_ids().unwrap();
             assert_eq!(0, precondition.len(), "Table must be empty");
 
             let title: String = "SomeTenantTitle".to_string();
             let tenant_a = tenet.create_tenant(title.clone()).unwrap();
             let tenant_b = tenet.create_tenant(title.clone()).unwrap();
 
-            let tenants = tenet.get_tenant_ids();
+            let tenants = tenet.get_tenant_ids().unwrap();
 
             assert_eq!(2, tenants.len());
             assert!(tenants.iter().any(|t| t == &tenant_a.id));
@@ -586,7 +598,7 @@ mod tests {
             let tenant = tenet.create_tenant("Tenant to Delete".to_string()).unwrap();
 
             // Verify tenant was created
-            let tenant_ids_before = tenet.get_tenant_ids();
+            let tenant_ids_before = tenet.get_tenant_ids().unwrap();
             assert!(tenant_ids_before.contains(&tenant.id));
 
             // Delete the tenant
@@ -594,12 +606,12 @@ mod tests {
             assert!(delete_result.is_ok());
 
             // Verify tenant was deleted
-            let tenant_ids_after = tenet.get_tenant_ids();
+            let tenant_ids_after = tenet.get_tenant_ids().unwrap();
             assert!(!tenant_ids_after.contains(&tenant.id));
 
             // Try to get the deleted tenant
             let deleted_tenant = tenet.get_tenant_by_id(tenant.id);
-            assert!(deleted_tenant.is_none());
+            assert!(matches!(deleted_tenant, Err(TenetError::NotFoundError)));
         });
     }
 
@@ -716,6 +728,49 @@ mod tests {
             let role_types: Vec<RoleType> = roles_after_user.iter().map(|r| r.role_type).collect();
             assert!(role_types.contains(&RoleType::Administrator));
             assert!(role_types.contains(&RoleType::User));
+        });
+    }
+
+    #[test]
+    fn database_errors_are_not_reported_as_empty_results_test() {
+        test_harness(|connection_string| {
+            let tenet = Tenet::new(connection_string.clone());
+            let tenant = tenet.create_tenant("a".to_string()).unwrap();
+            let mut connection = PgConnection::establish(&connection_string).unwrap();
+            connection
+                .batch_execute("DROP TABLE roles, applications, storages, users, tenants CASCADE")
+                .unwrap();
+
+            fn failed<T>(result: Result<T, TenetError>) -> bool {
+                matches!(result, Err(TenetError::DatabaseError(_)))
+            }
+            assert!(failed(tenet.get_tenant_ids()));
+            assert!(failed(tenet.get_tenant_by_id(tenant.id)));
+            assert!(failed(tenant.get_users()));
+            assert!(failed(tenant.get_user_ids()));
+            assert!(failed(tenant.get_applications()));
+            assert!(failed(tenant.get_storages()));
+            assert!(failed(tenant.get_roles()));
+            assert!(failed(
+                tenant.contains_username("a@example.com".to_string())
+            ));
+        });
+    }
+
+    #[test]
+    fn duplicate_email_returns_already_exists_test() {
+        test_harness(|connection_string| {
+            let tenet = Tenet::new(connection_string);
+            let tenant = tenet.create_tenant("a".to_string()).unwrap();
+            let user = NewUser::new("a@example.com", "A", "password");
+
+            assert!(!tenant.contains_username(user.email.clone()).unwrap());
+            tenant.add_user(&user).unwrap();
+            assert!(tenant.contains_username(user.email.clone()).unwrap());
+            assert!(matches!(
+                tenant.add_user(&user),
+                Err(TenetError::AlreadyExists(_))
+            ));
         });
     }
 }

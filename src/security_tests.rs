@@ -201,10 +201,10 @@ fn add_ignores_foreign_tenant_id_test() {
         assert_eq!(Some(b.id), application.db_tenant_id);
         assert_eq!(Some(b.id), user.db_tenant_id);
         assert_eq!(Some(b.id), role.db_tenant_id);
-        assert!(a.get_storages().is_empty());
-        assert!(a.get_applications().is_empty());
-        assert!(a.get_users().is_empty());
-        assert!(a.get_roles().is_empty());
+        assert!(a.get_storages().unwrap().is_empty());
+        assert!(a.get_applications().unwrap().is_empty());
+        assert!(a.get_users().unwrap().is_empty());
+        assert!(a.get_roles().unwrap().is_empty());
     });
 }
 
@@ -233,8 +233,8 @@ fn add_rejects_references_to_foreign_tenant_test() {
             a.application.id,
             tenant.id,
         )));
-        assert_eq!(1, tenant.get_applications().len());
-        assert_eq!(1, tenant.get_roles().len());
+        assert_eq!(1, tenant.get_applications().unwrap().len());
+        assert_eq!(1, tenant.get_roles().unwrap().len());
     });
 }
 
@@ -341,7 +341,7 @@ fn outputs_contain_no_password_or_hash_test() {
 
         let added = tenant.add_user(&new_user).unwrap();
         let by_id = tenant.get_user_by_id(added.id).unwrap();
-        let listed = tenant.get_users();
+        let listed = tenant.get_users().unwrap();
         let authenticated = tenant
             .authenticate_user("x@example.com".to_string(), PASSWORD.to_string())
             .unwrap();

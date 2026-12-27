@@ -10,7 +10,6 @@ use crate::{
         dbstorage::{DbStorage, DbStorageMessage},
         dbtenant::DbTenant,
         dbuser::{DbUser, DbUserMessage},
-        require_found,
     },
     user::{NewUser, User},
 };
@@ -58,18 +57,14 @@ impl Tenant {
     }
 
     /* Users */
-    pub fn get_users(&self) -> Vec<User> {
-        if let Ok(db_users) = DbUser::find_by_tenant(&self.pool, self.id) {
-            return db_users.iter().map(User::from).collect();
-        }
-        Vec::new()
+    pub fn get_users(&self) -> Result<Vec<User>, TenetError> {
+        let rows = DbUser::find_by_tenant(&self.pool, self.id)?;
+        Ok(rows.iter().map(User::from).collect())
     }
 
-    pub fn get_user_ids(&self) -> Vec<uuid::Uuid> {
-        if let Ok(users) = DbUser::find_by_tenant(&self.pool, self.id) {
-            return users.iter().map(|u| u.id).collect();
-        }
-        Vec::new()
+    pub fn get_user_ids(&self) -> Result<Vec<uuid::Uuid>, TenetError> {
+        let users = DbUser::find_by_tenant(&self.pool, self.id)?;
+        Ok(users.iter().map(|u| u.id).collect())
     }
 
     /// Creates a user in this tenant and stores the Argon2 hash of its password.
@@ -101,8 +96,12 @@ impl Tenant {
         DbUser::delete(&self.pool, self.id, user_id)
     }
 
-    pub fn contains_username(&self, username: String) -> bool {
-        DbUser::find_by_tenant_and_email(&self.pool, self.id, username).is_ok()
+    pub fn contains_username(&self, username: String) -> Result<bool, TenetError> {
+        match DbUser::find_by_tenant_and_email(&self.pool, self.id, username) {
+            Ok(_) => Ok(true),
+            Err(TenetError::NotFoundError) => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     /// Marks the e-mail address of a user of this tenant as verified.
@@ -126,11 +125,9 @@ impl Tenant {
     }
 
     /* Applications */
-    pub fn get_applications(&self) -> Vec<Application> {
-        if let Ok(applications) = DbApplication::find_by_tenant(&self.pool, self.id) {
-            return applications.iter().map(Application::from).collect();
-        }
-        Vec::new()
+    pub fn get_applications(&self) -> Result<Vec<Application>, TenetError> {
+        let rows = DbApplication::find_by_tenant(&self.pool, self.id)?;
+        Ok(rows.iter().map(Application::from).collect())
     }
 
     pub fn get_application_by_id(
@@ -150,7 +147,7 @@ impl Tenant {
     /// Returns [`TenetError::NotFoundError`] if `storage_id` is not a storage of this tenant.
     pub fn add_application(&self, application: &Application) -> Result<Application, TenetError> {
         if let Some(storage_id) = application.storage_id {
-            require_found(DbStorage::find(&self.pool, self.id, storage_id))?;
+            DbStorage::find(&self.pool, self.id, storage_id)?;
         }
 
         let application_message = DbApplicationMessage {
@@ -173,11 +170,9 @@ impl Tenant {
     }
 
     /* Storage */
-    pub fn get_storages(&self) -> Vec<Storage> {
-        if let Ok(storages) = DbStorage::find_by_tenant(&self.pool, self.id) {
-            return storages.iter().map(Storage::from).collect();
-        }
-        Vec::new()
+    pub fn get_storages(&self) -> Result<Vec<Storage>, TenetError> {
+        let rows = DbStorage::find_by_tenant(&self.pool, self.id)?;
+        Ok(rows.iter().map(Storage::from).collect())
     }
 
     pub fn get_storage_by_id(&self, storage_id: uuid::Uuid) -> Result<Storage, TenetError> {
@@ -212,11 +207,9 @@ impl Tenant {
     }
 
     /* Roles */
-    pub fn get_roles(&self) -> Vec<Role> {
-        if let Ok(roles) = DbRole::find_by_tenant(&self.pool, self.id) {
-            return roles.iter().map(Role::from).collect();
-        }
-        Vec::new()
+    pub fn get_roles(&self) -> Result<Vec<Role>, TenetError> {
+        let rows = DbRole::find_by_tenant(&self.pool, self.id)?;
+        Ok(rows.iter().map(Role::from).collect())
     }
 
     pub fn get_role_by_id(&self, role_id: uuid::Uuid) -> Result<Role, TenetError> {
@@ -234,10 +227,10 @@ impl Tenant {
     /// does not belong to this tenant.
     pub fn add_role(&self, role: &Role) -> Result<Role, TenetError> {
         if let Some(user_id) = role.user_id {
-            require_found(DbUser::find(&self.pool, self.id, user_id))?;
+            DbUser::find(&self.pool, self.id, user_id)?;
         }
         if let Some(application_id) = role.application_id {
-            require_found(DbApplication::find(&self.pool, self.id, application_id))?;
+            DbApplication::find(&self.pool, self.id, application_id)?;
         }
 
         let role_message = DbRoleMessage {
