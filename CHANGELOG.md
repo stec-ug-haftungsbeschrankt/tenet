@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The down migrations can be run again ([#22]).
+
+[#22]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/22
+
 ## 0.4.0
 
 ### Security
