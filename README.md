@@ -110,6 +110,21 @@ To run the tests, use the following command:
 > cargo nextest run
 ```
 
+## Releasing
+
+A push to `master` only runs the tests. To release, set the version in
+`Cargo.toml`, merge, then push a matching tag:
+
+```bash
+git tag v0.5.0
+git push origin v0.5.0
+```
+
+The tag is published with crates.io [Trusted Publishing](https://crates.io/docs/trusted-publishing),
+so no long-lived token is stored. This needs a one-time setup on crates.io:
+add a trusted publisher for this repository with workflow `publish.yml` and
+environment `crates-io`.
+
 ## License
 
 GPL-3.0-or-later

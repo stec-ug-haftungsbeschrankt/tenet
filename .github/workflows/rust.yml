@@ -1,29 +1,26 @@
-name: Build artifact and publish to crates.io
+name: CI
 
 on:
   push:
     branches: [ "master" ]
   pull_request:
-    branches: [ "master" ]
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-
+  test:
     runs-on: ubuntu-latest
-
     steps:
-      - uses: actions/checkout@v6
-      - uses: Swatinem/rust-cache@v2
-      - uses: cargo-bins/cargo-binstall@main
-      - name: Install nextest
-        run: cargo binstall --no-confirm --force cargo-nextest
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2
+        with:
+          tool: cargo-nextest
       - name: Build and run tests
         run: cargo nextest run --verbose
-      - name: Publish to crates.io
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
-        run: cargo publish --allow-dirty
