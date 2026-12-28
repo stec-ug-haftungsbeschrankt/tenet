@@ -16,7 +16,7 @@ use crate::schema::applications;
 pub struct DbApplicationMessage {
     pub application_type: String,
     pub storage_id: Option<uuid::Uuid>,
-    pub db_tenant_id: Option<uuid::Uuid>,
+    pub db_tenant_id: uuid::Uuid,
 }
 
 #[derive(
@@ -30,7 +30,7 @@ pub struct DbApplication {
     pub storage_id: Option<uuid::Uuid>,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub db_tenant_id: Option<uuid::Uuid>,
+    pub db_tenant_id: uuid::Uuid,
 }
 
 impl From<DbApplicationMessage> for DbApplication {
@@ -88,7 +88,7 @@ impl DbApplication {
         mut application: DbApplicationMessage,
     ) -> Result<Self, TenetError> {
         let mut connection = database::connection(pool)?;
-        application.db_tenant_id = Some(tenant_id);
+        application.db_tenant_id = tenant_id;
 
         diesel::update(applications::table)
             .filter(applications::id.eq(id))

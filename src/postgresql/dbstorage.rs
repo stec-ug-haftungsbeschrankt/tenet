@@ -20,7 +20,7 @@ pub struct DbStorageMessage {
     pub connection_string: Option<String>,
     pub schema: Option<String>,
     pub table_prefix: Option<String>,
-    pub db_tenant_id: Option<uuid::Uuid>,
+    pub db_tenant_id: uuid::Uuid,
 }
 
 #[derive(
@@ -37,7 +37,7 @@ pub struct DbStorage {
     pub table_prefix: Option<String>,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub db_tenant_id: Option<uuid::Uuid>,
+    pub db_tenant_id: uuid::Uuid,
 }
 
 impl From<DbStorageMessage> for DbStorage {
@@ -94,7 +94,7 @@ impl DbStorage {
         mut storage: DbStorageMessage,
     ) -> Result<Self, TenetError> {
         let mut connection = database::connection(pool)?;
-        storage.db_tenant_id = Some(tenant_id);
+        storage.db_tenant_id = tenant_id;
 
         diesel::update(storages::table)
             .filter(storages::id.eq(id))

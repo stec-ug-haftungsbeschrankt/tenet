@@ -17,7 +17,7 @@ pub struct User {
     pub full_name: String,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub db_tenant_id: Option<uuid::Uuid>,
+    pub db_tenant_id: uuid::Uuid,
 }
 
 impl TryFrom<&DbUser> for User {

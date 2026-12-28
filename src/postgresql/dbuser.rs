@@ -18,7 +18,7 @@ pub struct DbUserMessage {
     pub password: String,
     pub encryption_mode: String,
     pub full_name: String,
-    pub db_tenant_id: Option<uuid::Uuid>,
+    pub db_tenant_id: uuid::Uuid,
 }
 
 /// Start of every hash made with the current parameters (`Config::default()`:
@@ -47,7 +47,7 @@ pub struct DbUser {
     pub full_name: String,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub db_tenant_id: Option<uuid::Uuid>,
+    pub db_tenant_id: uuid::Uuid,
 }
 
 impl From<DbUserMessage> for DbUser {

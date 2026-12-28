@@ -190,8 +190,7 @@ impl Tenet {
     /// Returns a `TenetError::NotFoundError` if the user or tenant is not found.
     pub fn get_tenant_id_by_username(&self, username: String) -> Result<uuid::Uuid, TenetError> {
         let user = DbUser::find_by_email(&self.pool, username)?;
-        let tenant_id = user.db_tenant_id.ok_or(TenetError::NotFoundError)?;
-        let tenant = DbTenant::find(&self.pool, tenant_id)?;
+        let tenant = DbTenant::find(&self.pool, user.db_tenant_id)?;
         Ok(tenant.id)
     }
 
@@ -210,8 +209,7 @@ impl Tenet {
     /// Returns a `TenetError::NotFoundError` if the user or tenant is not found.
     pub fn get_tenant_by_username(&self, username: String) -> Result<Tenant, TenetError> {
         let user = DbUser::find_by_email(&self.pool, username)?;
-        let tenant_id = user.db_tenant_id.ok_or(TenetError::NotFoundError)?;
-        let tenant = DbTenant::find(&self.pool, tenant_id)?;
+        let tenant = DbTenant::find(&self.pool, user.db_tenant_id)?;
         Ok(Tenant::from_db(&tenant, self.pool.clone()))
     }
 
@@ -489,7 +487,7 @@ mod tests {
             assert_eq!(user.encryption_mode, created_user.encryption_mode);
             assert_eq!(user.email, created_user.email);
             assert_eq!(user.email_verified, created_user.email_verified);
-            assert_eq!(Some(tenant.id), created_user.db_tenant_id);
+            assert_eq!(tenant.id, created_user.db_tenant_id);
 
             let get_user = tenant.get_user_by_id(created_user.id).unwrap();
 
@@ -720,18 +718,17 @@ mod tests {
             assert_eq!(1, roles_after_admin.len());
             assert_eq!(RoleType::Administrator, roles_after_admin[0].role_type);
 
-            // Assign user a User role for the same application
+            // A second role for the same application is rejected
             let user_role = Role::new(RoleType::User, user.id, application.id, tenant.id);
-            let _user_role = tenant.add_role(&user_role).unwrap();
-
-            // User should now have two roles
-            let roles_after_user = tenant.get_roles_for_user(user.id).unwrap();
-            assert_eq!(2, roles_after_user.len());
-
-            // Verify both roles are present
-            let role_types: Vec<RoleType> = roles_after_user.iter().map(|r| r.role_type).collect();
-            assert!(role_types.contains(&RoleType::Administrator));
-            assert!(role_types.contains(&RoleType::User));
+            assert!(matches!(
+                tenant.add_role(&user_role),
+                Err(TenetError::AlreadyExists(_))
+            ));
+            assert!(matches!(
+                tenant.add_role(&admin_role),
+                Err(TenetError::AlreadyExists(_))
+            ));
+            assert_eq!(1, tenant.get_roles_for_user(user.id).unwrap().len());
         });
     }
 

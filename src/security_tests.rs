@@ -137,7 +137,7 @@ fn foreign_tenant_cannot_update_test() {
             connection_string: None,
             schema: None,
             table_prefix: None,
-            db_tenant_id: Some(b.id),
+            db_tenant_id: b.id,
         };
         assert_not_found(DbStorage::update(
             b.pool().unwrap(),
@@ -153,7 +153,7 @@ fn foreign_tenant_cannot_update_test() {
         let application = DbApplicationMessage {
             application_type: a.application.application_type.to_string(),
             storage_id: None,
-            db_tenant_id: Some(b.id),
+            db_tenant_id: b.id,
         };
         assert_not_found(DbApplication::update(
             b.pool().unwrap(),
@@ -173,7 +173,7 @@ fn foreign_tenant_cannot_update_test() {
             role_type: RoleType::Administrator.to_string(),
             user_id: a.role.user_id,
             application_id: a.role.application_id,
-            db_tenant_id: Some(b.id),
+            db_tenant_id: b.id,
         };
         assert_not_found(DbRole::update(b.pool().unwrap(), b.id, a.role.id, role));
         assert_eq!(
@@ -207,10 +207,10 @@ fn add_ignores_foreign_tenant_id_test() {
             ))
             .unwrap();
 
-        assert_eq!(Some(b.id), storage.db_tenant_id);
-        assert_eq!(Some(b.id), application.db_tenant_id);
-        assert_eq!(Some(b.id), user.db_tenant_id);
-        assert_eq!(Some(b.id), role.db_tenant_id);
+        assert_eq!(b.id, storage.db_tenant_id);
+        assert_eq!(b.id, application.db_tenant_id);
+        assert_eq!(b.id, user.db_tenant_id);
+        assert_eq!(b.id, role.db_tenant_id);
         assert!(a.get_storages().unwrap().is_empty());
         assert!(a.get_applications().unwrap().is_empty());
         assert!(a.get_users().unwrap().is_empty());
@@ -257,28 +257,27 @@ fn database_rejects_references_to_foreign_tenant_test() {
         let pool = b.tenant.pool().unwrap();
 
         // Bypass the checks in `Tenant` and write through the database layer.
-        for db_tenant_id in [Some(b.tenant.id), None] {
-            assert_database_error(DbApplication::create(
+        let db_tenant_id = b.tenant.id;
+        assert_database_error(DbApplication::create(
+            pool,
+            DbApplicationMessage {
+                application_type: ApplicationType::Shop.to_string(),
+                storage_id: Some(a.storage.id),
+                db_tenant_id,
+            },
+        ));
+        for (user_id, application_id) in
+            [(a.user.id, b.application.id), (b.user.id, a.application.id)]
+        {
+            assert_database_error(DbRole::create(
                 pool,
-                DbApplicationMessage {
-                    application_type: ApplicationType::Shop.to_string(),
-                    storage_id: Some(a.storage.id),
+                DbRoleMessage {
+                    role_type: RoleType::Administrator.to_string(),
+                    user_id,
+                    application_id,
                     db_tenant_id,
                 },
             ));
-            for (user_id, application_id) in
-                [(a.user.id, b.application.id), (b.user.id, a.application.id)]
-            {
-                assert_database_error(DbRole::create(
-                    pool,
-                    DbRoleMessage {
-                        role_type: RoleType::Administrator.to_string(),
-                        user_id: Some(user_id),
-                        application_id: Some(application_id),
-                        db_tenant_id,
-                    },
-                ));
-            }
         }
     });
 }
@@ -316,8 +315,7 @@ fn migration_accepts_consistent_existing_data_test() {
             .batch_execute(
                 "INSERT INTO applications (application_type, storage_id, db_tenant_id) VALUES
                     ('Shop', '00000000-0000-0000-0000-0000000000a1',
-                     '00000000-0000-0000-0000-00000000000a'),
-                    ('Shop', '00000000-0000-0000-0000-0000000000a1', NULL);",
+                     '00000000-0000-0000-0000-00000000000a');",
             )
             .unwrap();
 
@@ -457,5 +455,35 @@ fn authentication_of_unknown_user_takes_comparable_time_test() {
         let unknown = fastest("nobody@example.com");
         assert!(unknown > known / 3, "known {known:?}, unknown {unknown:?}");
         assert!(known > unknown / 3, "known {known:?}, unknown {unknown:?}");
+    });
+}
+
+#[test]
+fn migration_stops_on_duplicate_role_assignments_test() {
+    test_harness(|url| {
+        let mut connection = legacy_database(&url);
+        connection
+            .batch_execute(
+                "INSERT INTO users (id, email, password, encryption_mode, full_name, db_tenant_id)
+                 VALUES ('00000000-0000-0000-0000-0000000000a2', 'a@x.de', 'h', 'Argon2', 'A',
+                         '00000000-0000-0000-0000-00000000000a');
+                 INSERT INTO applications (id, application_type, db_tenant_id)
+                 VALUES ('00000000-0000-0000-0000-0000000000a3', 'Shop',
+                         '00000000-0000-0000-0000-00000000000a');
+                 INSERT INTO roles (role_type, user_id, application_id, db_tenant_id)
+                 SELECT t, '00000000-0000-0000-0000-0000000000a2',
+                        '00000000-0000-0000-0000-0000000000a3',
+                        '00000000-0000-0000-0000-00000000000a'
+                 FROM unnest(ARRAY['User', 'Administrator']) t;",
+            )
+            .unwrap();
+
+        let error = Tenet::try_new(url.clone()).unwrap_err().to_string();
+        assert!(error.contains("1 users with several roles"), "{error}");
+
+        connection
+            .batch_execute("DELETE FROM roles WHERE role_type = 'User';")
+            .unwrap();
+        Tenet::try_new(url).unwrap();
     });
 }
