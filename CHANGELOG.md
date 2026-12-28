@@ -62,6 +62,7 @@
 ### Changed
 
 - Documented that Tenet needs its own database ([#32]).
+- Tests run on PostgreSQL 16; CI reports coverage with a floor of 80 % ([#24]).
 
 [#22]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/22
 [#31]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/31
@@ -80,6 +81,7 @@
 [#37]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/37
 [#38]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/38
 [#32]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/32
+[#24]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/24
 
 ## 0.4.0
 

@@ -317,6 +317,9 @@ impl Tenet {
 mod security_tests;
 
 #[cfg(test)]
+mod isolation_tests;
+
+#[cfg(test)]
 mod update_tests;
 
 #[cfg(test)]
@@ -326,24 +329,48 @@ mod migration_tests;
 mod tests {
     use crate::{application_type::ApplicationType, role_type::RoleType, user::NewUser};
     use testcontainers_modules::postgres::Postgres;
-    use testcontainers_modules::testcontainers::runners::SyncRunner;
+    use testcontainers_modules::testcontainers::{Container, ImageExt, runners::SyncRunner};
 
     use super::*;
     use diesel::{Connection, PgConnection, connection::SimpleConnection};
 
-    pub(crate) fn test_harness(test_code: impl Fn(String)) {
+    /// PostgreSQL version of the containers the tests start.
+    const POSTGRES_TAG: &str = "16-alpine";
+
+    fn start_postgres() -> (Container<Postgres>, String) {
         let node = Postgres::default()
+            .with_tag(POSTGRES_TAG)
             .start()
             .expect("Unable to start container");
-
         let host = node.get_host().unwrap();
         let port = node.get_host_port_ipv4(5432).unwrap();
-        let connection_string = format!("postgres://postgres:postgres@{}:{}/postgres", host, port);
-        println!("{}", connection_string);
-        test_code(connection_string);
+        let url = format!("postgres://postgres:postgres@{host}:{port}/postgres");
+        (node, url)
+    }
 
-        node.stop().expect("Failed to stop postgres container");
-        //node.rm();
+    /// Runs `test_code` against an empty database of its own.
+    ///
+    /// If `TENET_TEST_DATABASE_URL` names a server (URL without a database), the
+    /// database is created there; otherwise a container is started for it.
+    pub(crate) fn test_harness(test_code: impl Fn(String)) {
+        let Ok(server) = std::env::var("TENET_TEST_DATABASE_URL") else {
+            let (node, url) = start_postgres();
+            test_code(url);
+            node.stop().expect("Failed to stop postgres container");
+            return;
+        };
+
+        let server = server.trim_end_matches('/');
+        let mut admin = PgConnection::establish(&format!("{server}/postgres")).unwrap();
+        let database = format!("tenet_test_{}", Uuid::new_v4().simple());
+        admin
+            .batch_execute(&format!("CREATE DATABASE {database}"))
+            .unwrap();
+        test_code(format!("{server}/{database}"));
+        // A failed test leaves its database behind for inspection.
+        admin
+            .batch_execute(&format!("DROP DATABASE {database} WITH (FORCE)"))
+            .unwrap();
     }
 
     /// Regression test for https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/7
@@ -357,25 +384,8 @@ mod tests {
     /// valid, still-running connection string.
     #[test]
     fn multiple_tenet_instances_use_independent_pools_test() {
-        let node_a = Postgres::default()
-            .start()
-            .expect("Unable to start container A");
-        let host_a = node_a.get_host().unwrap();
-        let port_a = node_a.get_host_port_ipv4(5432).unwrap();
-        let connection_string_a = format!(
-            "postgres://postgres:postgres@{}:{}/postgres",
-            host_a, port_a
-        );
-
-        let node_b = Postgres::default()
-            .start()
-            .expect("Unable to start container B");
-        let host_b = node_b.get_host().unwrap();
-        let port_b = node_b.get_host_port_ipv4(5432).unwrap();
-        let connection_string_b = format!(
-            "postgres://postgres:postgres@{}:{}/postgres",
-            host_b, port_b
-        );
+        let (node_a, connection_string_a) = start_postgres();
+        let (node_b, connection_string_b) = start_postgres();
 
         // Create the first Tenet instance and a tenant in its database.
         let tenet_a = Tenet::new(connection_string_a);
