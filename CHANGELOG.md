@@ -49,6 +49,8 @@
   are upgraded at the next successful login ([#18]).
 - `authenticate_user` takes about as long for unknown users as for known ones
   ([#19]).
+- The published crate contains only sources, migrations and documentation; `.env`
+  and the outdated `test.json` are removed from the repository ([#37]).
 
 ### Added
 
@@ -70,6 +72,7 @@
 [#34]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/34
 [#23]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/23
 [#17]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/17
+[#37]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/37
 
 ## 0.4.0
 
