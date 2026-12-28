@@ -20,6 +20,19 @@ pub struct DbUserMessage {
     pub db_tenant_id: Option<uuid::Uuid>,
 }
 
+/// Start of every hash made with the current parameters (`Config::default()`:
+/// Argon2id, 19 MiB, two passes, one lane, as recommended by OWASP).
+const HASH_PREFIX: &str = "$argon2id$v=19$m=19456,t=2,p=1$";
+
+fn hash(password: &str) -> Result<String, TenetError> {
+    let salt: [u8; 32] = rand::rng().random();
+    Ok(argon2::hash_encoded(
+        password.as_bytes(),
+        &salt,
+        &Config::default(),
+    )?)
+}
+
 // Deliberately neither `Debug` nor `Serialize`: `password` holds the hash.
 #[derive(Identifiable, Associations, PartialEq, Queryable, Insertable)]
 #[diesel(belongs_to(DbTenant))]
@@ -129,13 +142,24 @@ impl DbUser {
     }
 
     fn hash_password(&mut self) -> Result<(), TenetError> {
-        let salt: [u8; 32] = rand::rng().random();
-        // Alternative would be the low_memory variant. Can be time consuming.
-        // See https://github.com/sru-systems/rust-argon2/issues/52
-        let config = Config::original();
+        self.password = hash(&self.password)?;
+        Ok(())
+    }
 
-        self.password = argon2::hash_encoded(self.password.as_bytes(), &salt, &config)?;
+    /// Whether the stored hash was made with other than the current parameters.
+    pub fn needs_rehash(&self) -> bool {
+        !self.password.starts_with(HASH_PREFIX)
+    }
 
+    /// Replaces the stored hash with one using the current parameters. Does
+    /// nothing if the password was changed since this record was read.
+    pub fn rehash(&self, pool: &Pool, password: &str) -> Result<(), TenetError> {
+        let mut connection = database::connection(pool)?;
+        diesel::update(users::table)
+            .filter(users::id.eq(self.id))
+            .filter(users::password.eq(&self.password))
+            .set(users::password.eq(hash(password)?))
+            .execute(&mut connection)?;
         Ok(())
     }
 
