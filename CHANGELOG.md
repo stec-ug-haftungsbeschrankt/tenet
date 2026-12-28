@@ -20,11 +20,16 @@
 - `TenetError` is `#[non_exhaustive]`, has a new `AlreadyExists` variant, reports
   missing rows as `NotFoundError` and includes the cause in its message ([#31]).
 
+### Security
+
+- Passwords in the query of a connection string are no longer logged ([#25]).
+
 [#22]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/22
 [#31]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/31
 [#20]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/20
 [#21]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/21
 [#28]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/28
+[#25]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/25
 
 ## 0.4.0
 

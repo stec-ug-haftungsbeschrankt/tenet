@@ -20,19 +20,31 @@ pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!();
 /// connections, processes and hosts ("TENETMIG" as ASCII bytes).
 const MIGRATION_LOCK_KEY: i64 = 0x54454E45544D4947;
 
-/// Strips the userinfo part (`user:password@`) from a connection string so it
-/// can be logged safely.
+/// Reduces a connection string to what can safely be logged: scheme, host and
+/// database. The userinfo part is masked and the query, which may carry
+/// `password` or `sslpassword`, is dropped. Anything else is redacted entirely.
 pub fn redact_connection_string(connection_string: &str) -> String {
-    match connection_string.split_once("://") {
-        Some((scheme, rest)) => {
-            let authority_end = rest.find(['/', '?']).unwrap_or(rest.len());
-            match rest[..authority_end].rfind('@') {
-                Some(at) => format!("{}://***@{}", scheme, &rest[at + 1..]),
-                None => connection_string.to_string(),
-            }
-        }
-        None => "<redacted>".to_string(),
+    let Some((scheme, rest)) = connection_string.split_once("://") else {
+        return "<redacted>".to_string();
+    };
+
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(authority_end);
+    // An '@' further back can mean that the password contains an unencoded
+    // '/', '?' or '#', so nothing can be told apart reliably.
+    if tail.contains('@') {
+        return format!("{scheme}://<redacted>");
     }
+
+    let host = match authority.rsplit_once('@') {
+        Some((_, host)) => format!("***@{host}"),
+        None => authority.to_string(),
+    };
+    let path_end = tail.find(['?', '#']).unwrap_or(tail.len());
+    let (path, query) = tail.split_at(path_end);
+    let query = if query.is_empty() { "" } else { "?***" };
+
+    format!("{scheme}://{host}{path}{query}")
 }
 
 /// Runs pending migrations while holding a session-level Postgres advisory
@@ -87,11 +99,23 @@ mod tests {
     use super::redact_connection_string;
 
     #[test]
-    fn redacts_userinfo() {
+    fn redacts_userinfo_and_query() {
         assert_eq!(
-            "postgres://***@localhost:5432/db?sslmode=disable",
+            "postgres://***@localhost:5432/db?***",
             redact_connection_string("postgres://user:secret@localhost:5432/db?sslmode=disable")
         );
+    }
+
+    #[test]
+    fn redacts_password_query_parameters() {
+        for query in [
+            "user=x&password=SECRET",
+            "sslpassword=SECRET",
+            "pass%77ord=SECRET",
+        ] {
+            let redacted = redact_connection_string(&format!("postgres://h/db?{query}"));
+            assert_eq!("postgres://h/db?***", redacted);
+        }
     }
 
     #[test]
@@ -103,18 +127,18 @@ mod tests {
     }
 
     #[test]
-    fn leaves_string_without_userinfo() {
-        assert_eq!(
-            "postgres://localhost/db",
-            redact_connection_string("postgres://localhost/db")
-        );
+    fn redacts_completely_if_password_contains_delimiters() {
+        for password in ["pa/ss", "pa?ss", "pa#ss"] {
+            let url = format!("postgres://user:{password}@host/db");
+            assert_eq!("postgres://<redacted>", redact_connection_string(&url));
+        }
     }
 
     #[test]
-    fn does_not_treat_at_in_path_or_query_as_userinfo() {
+    fn leaves_string_without_credentials() {
         assert_eq!(
-            "postgres://host/db?x=a@b",
-            redact_connection_string("postgres://host/db?x=a@b")
+            "postgres://localhost/db",
+            redact_connection_string("postgres://localhost/db")
         );
     }
 
