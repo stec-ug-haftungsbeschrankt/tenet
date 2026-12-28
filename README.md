@@ -156,6 +156,16 @@ To run the tests, use the following command:
 > cargo nextest run
 ```
 
+By default every test starts its own PostgreSQL container. To use one server for
+all of them (it needs the right to create databases and enough connections), name
+it without a database:
+
+```bash
+TENET_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432 cargo nextest run
+```
+
+CI fails if line coverage drops below 80 %.
+
 Before opening a pull request, run what CI checks:
 
 ```bash
