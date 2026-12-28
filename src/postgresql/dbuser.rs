@@ -110,10 +110,7 @@ impl DbUser {
         let affected = diesel::update(users::table)
             .filter(users::id.eq(id))
             .filter(users::db_tenant_id.eq(tenant_id))
-            .set((
-                users::email_verified.eq(true),
-                users::updated_at.eq(Utc::now().naive_utc()),
-            ))
+            .set(users::email_verified.eq(true))
             .execute(&mut connection)?;
         require_affected(affected)
     }

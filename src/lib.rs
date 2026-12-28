@@ -881,4 +881,62 @@ mod tests {
             assert!(tenant.get_roles().unwrap().is_empty());
         });
     }
+
+    #[test]
+    fn updated_at_is_set_on_update_test() {
+        test_harness(|connection_string| {
+            let tenet = Tenet::new(connection_string.clone());
+            let tenant = tenet.create_tenant("a".to_string()).unwrap();
+            assert!(tenant.updated_at.is_none());
+            let storage = tenant
+                .add_storage(&Storage::new_json_file("p", tenant.id))
+                .unwrap();
+            let application = tenant
+                .add_application(&Application::new(
+                    ApplicationType::Shop,
+                    storage.id,
+                    tenant.id,
+                ))
+                .unwrap();
+            let user = tenant
+                .add_user(&NewUser::new("a@example.com", "A", "password"))
+                .unwrap();
+            let role = tenant
+                .add_role(&Role::new(
+                    RoleType::User,
+                    user.id,
+                    application.id,
+                    tenant.id,
+                ))
+                .unwrap();
+
+            // A database time zone other than UTC must not shift the value.
+            PgConnection::establish(&connection_string)
+                .unwrap()
+                .batch_execute(
+                    "SET TIME ZONE 'Asia/Tokyo';
+                     UPDATE tenants SET title = 'b';
+                     UPDATE users SET full_name = 'b';
+                     UPDATE storages SET path = 'b';
+                     UPDATE applications SET storage_id = NULL;
+                     UPDATE roles SET role_type = 'Administrator';",
+                )
+                .unwrap();
+
+            let now = chrono::Utc::now().naive_utc();
+            for updated_at in [
+                tenet.get_tenant_by_id(tenant.id).unwrap().updated_at,
+                tenant.get_user_by_id(user.id).unwrap().updated_at,
+                tenant.get_storage_by_id(storage.id).unwrap().updated_at,
+                tenant
+                    .get_application_by_id(application.id)
+                    .unwrap()
+                    .updated_at,
+                tenant.get_role_by_id(role.id).unwrap().updated_at,
+            ] {
+                let age = now - updated_at.expect("updated_at not set");
+                assert!(age.num_minutes().abs() < 5, "{age}");
+            }
+        });
+    }
 }
