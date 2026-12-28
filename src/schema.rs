@@ -86,6 +86,25 @@ diesel::table! {
     }
 }
 
+diesel::table! {
+    totp (user_id) {
+        user_id -> Uuid,
+        db_tenant_id -> Uuid,
+        secret -> Text,
+        confirmed -> Bool,
+        last_step -> Nullable<Int8>,
+        created_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    recovery_codes (user_id, code_hash) {
+        user_id -> Uuid,
+        db_tenant_id -> Uuid,
+        code_hash -> Bytea,
+    }
+}
+
 diesel::joinable!(applications -> storages (storage_id));
 diesel::joinable!(applications -> tenants (db_tenant_id));
 diesel::joinable!(roles -> applications (application_id));

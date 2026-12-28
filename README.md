@@ -149,6 +149,11 @@ connection string. Passwords are only stored as Argon2id hashes.
   `revoke_user_sessions` to log out. Changing or resetting the password ends all
   sessions. Tenet stores no JWTs: every session can be revoked.
 - **Disabling:** `disable_user` / `enable_user`.
+- **Second factor (TOTP):** `start_totp_enrollment`, then `confirm_totp`, which
+  returns single-use recovery codes. Needs an encryption key. Afterwards
+  `authenticate_user` answers `Authentication::SecondFactorRequired`; finish with
+  `complete_second_factor`. Note that `create_session` trusts its caller: call it
+  only for a completed login.
 
 ## Tenant isolation
 

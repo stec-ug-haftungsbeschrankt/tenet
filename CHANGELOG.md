@@ -43,6 +43,8 @@
   connections verify the server certificate ([#39]).
 - Accounts are locked for 15 minutes after ten failed logins; see
   `TenetBuilder::lockout`. A new password ends the user's sessions ([#33]).
+- `authenticate_user` returns `Authentication` instead of `Option<User>`, so a
+  required second factor cannot be overlooked ([#33]).
 
 ### Security
 
@@ -67,6 +69,7 @@
   variants of the listings and `get_tenants_by_title` ([#39]).
 - E-mail verification and password reset tokens, database sessions, disabling of
   accounts and lockout after failed logins ([#33]).
+- TOTP as a second factor, with recovery codes ([#33]).
 
 ### Changed
 

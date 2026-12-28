@@ -25,6 +25,7 @@ async fn login(tenant: &Tenant, password: &str) -> bool {
         .authenticate_user("a@example.com".to_string(), password.to_string())
         .await
         .unwrap()
+        .into_user()
         .is_some()
 }
 

@@ -5,6 +5,7 @@ pub mod dbsession;
 pub mod dbstorage;
 pub mod dbtenant;
 pub mod dbtoken;
+pub mod dbtotp;
 pub mod dbuser;
 
 use crate::TenetError;
