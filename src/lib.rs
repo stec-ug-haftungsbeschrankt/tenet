@@ -36,6 +36,8 @@ pub mod encryption_modes;
 mod error;
 mod mfa;
 mod page;
+#[cfg(feature = "webauthn")]
+mod passkey;
 mod role;
 pub mod role_type;
 mod storage;
@@ -61,7 +63,7 @@ pub use application::*;
 pub use builder::TenetBuilder;
 pub use encryption::EncryptionKey;
 pub use error::*;
-pub use mfa::{Authentication, TotpEnrollment};
+pub use mfa::{Authentication, PasskeyInfo, TotpEnrollment};
 pub use page::Page;
 pub use role::*;
 /// The TLS library used, for [`TenetBuilder::tls_config`].
@@ -70,6 +72,9 @@ pub use storage::*;
 pub use tenant::*;
 pub use user::*;
 pub use validation::{MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH};
+/// The WebAuthn library used, to build the relying party.
+#[cfg(feature = "webauthn")]
+pub use webauthn_rs;
 
 /// Default database URL used when no connection string is provided.
 pub static DEFAULT_DATABASE_URL: &str = "postgres://postgres:@localhost/stec_tenet";
@@ -103,6 +108,8 @@ pub struct Tenet {
     settings: postgresql::database::Settings,
     key: Option<EncryptionKey>,
     lockout: Option<LockoutPolicy>,
+    #[cfg(feature = "webauthn")]
+    webauthn: Option<std::sync::Arc<webauthn_rs::Webauthn>>,
 }
 
 impl std::fmt::Debug for Tenet {
@@ -184,7 +191,13 @@ impl Tenet {
     }
 
     fn handle(&self, tenant: &DbTenant) -> Tenant {
-        Tenant::from_db(tenant, self.pool.clone(), self.key.clone(), self.lockout)
+        let handle = Tenant::from_db(tenant, self.pool.clone(), self.key.clone(), self.lockout);
+        #[cfg(feature = "webauthn")]
+        let handle = Tenant {
+            webauthn: self.webauthn.clone(),
+            ..handle
+        };
+        handle
     }
 
     /// Returns a list of all tenant IDs.
@@ -358,6 +371,9 @@ mod builder_tests;
 
 #[cfg(test)]
 mod mfa_tests;
+
+#[cfg(all(test, feature = "webauthn"))]
+mod passkey_tests;
 
 #[cfg(test)]
 mod isolation_tests;

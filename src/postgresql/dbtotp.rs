@@ -123,15 +123,22 @@ pub async fn use_recovery_code(
     Ok(affected == 1)
 }
 
-pub async fn delete(pool: &Pool, tenant_id: Uuid, user_id: Uuid) -> Result<(), TenetError> {
+pub async fn delete(
+    pool: &Pool,
+    tenant_id: Uuid,
+    user_id: Uuid,
+    keep_recovery_codes: bool,
+) -> Result<(), TenetError> {
     let mut connection = database::connection(pool).await?;
-    diesel::delete(
-        recovery_codes::table
-            .filter(recovery_codes::user_id.eq(user_id))
-            .filter(recovery_codes::db_tenant_id.eq(tenant_id)),
-    )
-    .execute(&mut *connection)
-    .await?;
+    if !keep_recovery_codes {
+        diesel::delete(
+            recovery_codes::table
+                .filter(recovery_codes::user_id.eq(user_id))
+                .filter(recovery_codes::db_tenant_id.eq(tenant_id)),
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
     diesel::delete(
         totp::table
             .filter(totp::user_id.eq(user_id))

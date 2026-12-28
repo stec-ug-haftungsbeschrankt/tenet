@@ -22,7 +22,7 @@ jobs:
         with:
           tool: cargo-nextest
       - name: Build and run tests
-        run: cargo nextest run --verbose
+        run: cargo nextest run --all-features --verbose
 
   publish:
     needs: test

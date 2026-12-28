@@ -105,6 +105,29 @@ diesel::table! {
     }
 }
 
+diesel::table! {
+    passkeys (id) {
+        id -> Uuid,
+        user_id -> Uuid,
+        db_tenant_id -> Uuid,
+        name -> Text,
+        credential_id -> Bytea,
+        credential -> Text,
+        created_at -> Timestamp,
+        last_used_at -> Nullable<Timestamp>,
+    }
+}
+
+diesel::table! {
+    webauthn_states (user_id, token_hash) {
+        user_id -> Uuid,
+        db_tenant_id -> Uuid,
+        token_hash -> Bytea,
+        state -> Text,
+        expires_at -> Timestamp,
+    }
+}
+
 diesel::joinable!(applications -> storages (storage_id));
 diesel::joinable!(applications -> tenants (db_tenant_id));
 diesel::joinable!(roles -> applications (application_id));
