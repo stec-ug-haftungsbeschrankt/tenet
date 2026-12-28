@@ -201,7 +201,8 @@ impl Tenant {
     ///
     /// # Errors
     ///
-    /// Returns [`TenetError::NotFoundError`] if this tenant has no such storage.
+    /// Returns [`TenetError::NotFoundError`] if this tenant has no such storage and
+    /// [`TenetError::InUse`] if an application still uses it.
     pub fn delete_storage(&self, storage_id: uuid::Uuid) -> Result<(), TenetError> {
         DbStorage::delete(&self.pool, self.id, storage_id)
     }

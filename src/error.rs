@@ -40,6 +40,10 @@ pub enum TenetError {
     #[error("Already exists: {0}")]
     AlreadyExists(String),
 
+    /// The record cannot be deleted because other records still use it
+    #[error("Still in use")]
+    InUse,
+
     /// The database holds a value this version of the library cannot read
     #[error("Invalid data in database: {0}")]
     InvalidData(String),

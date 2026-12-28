@@ -1,6 +1,6 @@
 //! Negative tests for issues #13 to #16.
 
-use diesel::{Connection, PgConnection, connection::SimpleConnection};
+use diesel::{Connection, PgConnection, connection::SimpleConnection, migration::Migration};
 use diesel_migrations::MigrationHarness;
 use uuid::Uuid;
 
@@ -277,7 +277,12 @@ fn database_rejects_references_to_foreign_tenant_test() {
 /// two tenants with a storage in the first one.
 fn legacy_database(url: &str) -> PgConnection {
     let mut connection = PgConnection::establish(url).unwrap();
-    while connection.pending_migrations(MIGRATIONS).unwrap().len() > 1 {
+    while connection.pending_migrations(MIGRATIONS).unwrap()[0]
+        .name()
+        .version()
+        .to_string()
+        != "20261227000000"
+    {
         connection.run_next_migration(MIGRATIONS).unwrap();
     }
     connection
