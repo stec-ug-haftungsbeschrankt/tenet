@@ -45,6 +45,8 @@
   `TenetBuilder::lockout`. A new password ends the user's sessions ([#33]).
 - `authenticate_user` returns `Authentication` instead of `Option<User>`, so a
   required second factor cannot be overlooked ([#33]).
+- `add_storage` and `update_storage` require exactly the fields of the storage
+  type and plain identifiers for schema and table prefix ([#35]).
 
 ### Security
 
@@ -71,6 +73,7 @@
   accounts and lockout after failed logins ([#33]).
 - TOTP as a second factor, with recovery codes ([#33]).
 - Passkeys and security keys as a second factor, feature `webauthn` ([#33]).
+- `Tenant::provision_storage`, the `StorageBackend` trait and `TenetBuilder::storage_root` ([#35]).
 
 ### Changed
 
@@ -97,6 +100,7 @@
 [#24]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/24
 [#39]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/39
 [#33]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/33
+[#35]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/35
 
 ## 0.4.0
 

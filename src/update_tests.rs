@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::{
     Application, NewUser, Role, Storage, Tenet, TenetError, application_type::ApplicationType,
-    role_type::RoleType, tests::test_harness,
+    role_type::RoleType, storage_type::StorageType, tests::test_harness,
 };
 
 fn not_found<T>(result: Result<T, TenetError>) -> bool {
@@ -132,13 +132,13 @@ async fn records_can_be_updated_within_their_tenant_only_test() {
             .unwrap();
 
         let mut changed = storage.clone();
-        changed.path = None;
-        changed.schema = Some("s".to_string());
+        changed.storage_type = StorageType::SqliteDatabase;
+        changed.path = Some("new.db".to_string());
         assert!(not_found(other.update_storage(&changed).await));
         let updated = tenant.update_storage(&changed).await.unwrap();
         assert_eq!(
-            (None, Some("s".to_string())),
-            (updated.path, updated.schema)
+            (StorageType::SqliteDatabase, Some("new.db".to_string())),
+            (updated.storage_type, updated.path)
         );
 
         let mut changed = application.clone();

@@ -9,26 +9,26 @@ Tenet is a library for managing tenants, applications, and users in SaaS environ
 - **Multi-tenant Architecture**: Full support for SaaS applications with isolated tenants
 - **User Management**: Secure password storage with Argon2 encryption
 - **Role Management**: Flexible permission levels (Administrator, User)
-- **Application Configuration**: Various storage options for application data
+- **Application registry**: which applications a tenant has and where their data lives
 - **Data Storage**: PostgreSQL database as the primary data store
-
-## URL Schema
-
-Applications are accessed using the following URL schema:
-
-```
-https://apps.stecug.de/<tenant-id>/<application-id>
-```
 
 ## Storage Options
 
-Tenet supports various storage methods for application configurations:
+A storage record says where the data of an application lives. Tenet stores it,
+validates it and can create the place with `Tenant::provision_storage`:
 
-- JSON files
-- SQLite databases
-- PostgreSQL databases
-- PostgreSQL schemas
-- PostgreSQL table prefixes
+| type | fields | provisioning |
+|---|---|---|
+| JSON file | `path` | creates `{}` below `TenetBuilder::storage_root` |
+| SQLite database | `path` | creates an empty file below the storage root |
+| PostgreSQL database | `connection_string` | creates the database |
+| PostgreSQL schema | `connection_string`, `schema` | creates the schema |
+| PostgreSQL table prefix | `connection_string`, `table_prefix` | checks the connection |
+
+Schema names, table prefixes and database names must match
+`^[a-z_][a-z0-9_]{0,62}$` and not start with `pg_`. Existing data is never
+overwritten or deleted. Tenet does not read or write application data and does
+no routing of requests. Replace the behaviour by implementing `StorageBackend`.
 
 ## Role Types
 

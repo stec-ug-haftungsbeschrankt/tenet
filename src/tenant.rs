@@ -1,7 +1,8 @@
 use chrono::{NaiveDateTime, Utc};
 
 use crate::{
-    Application, Authentication, EncryptionKey, LockoutPolicy, Page, Role, Storage,
+    Application, Authentication, EncryptionKey, LockoutPolicy, Page, Role, Storage, StorageBackend,
+    backend,
     error::TenetError,
     postgresql::database::Pool,
     postgresql::{
@@ -30,6 +31,8 @@ pub struct Tenant {
     pub(crate) key: Option<EncryptionKey>,
     #[serde(skip)]
     pub(crate) lockout: Option<LockoutPolicy>,
+    #[serde(skip)]
+    pub(crate) backend: Option<std::sync::Arc<dyn StorageBackend>>,
     #[cfg(feature = "webauthn")]
     #[serde(skip)]
     pub(crate) webauthn: Option<std::sync::Arc<webauthn_rs::Webauthn>>,
@@ -50,6 +53,7 @@ impl Tenant {
             pool: Some(pool),
             key,
             lockout,
+            backend: None,
             #[cfg(feature = "webauthn")]
             webauthn: None,
         }
@@ -77,6 +81,7 @@ impl Tenant {
             pool: None,
             key: None,
             lockout: None,
+            backend: None,
             #[cfg(feature = "webauthn")]
             webauthn: None,
         }
@@ -416,6 +421,7 @@ impl Tenant {
     /// [`crate::Tenet::try_new_with_key`]. Without one, adding or reading such a
     /// storage returns [`TenetError::EncryptionKeyRequired`].
     pub async fn add_storage(&self, storage: &Storage) -> Result<Storage, TenetError> {
+        backend::validate(storage)?;
         let storage_message = DbStorageMessage {
             storage_type: storage.storage_type.to_string(),
             path: storage.path.clone(),
@@ -436,6 +442,7 @@ impl Tenant {
     ///
     /// Returns [`TenetError::NotFoundError`] if this tenant has no such storage.
     pub async fn update_storage(&self, storage: &Storage) -> Result<Storage, TenetError> {
+        backend::validate(storage)?;
         let message = DbStorageMessage {
             storage_type: storage.storage_type.to_string(),
             path: storage.path.clone(),
@@ -453,6 +460,20 @@ impl Tenant {
         )
         .await?;
         self.storage(&updated)
+    }
+
+    /// Creates what the storage describes, using the configured
+    /// [`StorageBackend`]. Safe to repeat; nothing is ever deleted.
+    ///
+    /// # Errors
+    ///
+    /// [`TenetError::NotFoundError`] if this tenant has no such storage,
+    /// [`TenetError::Validation`] if the record or its path is not acceptable,
+    /// and whatever creating it fails with.
+    pub async fn provision_storage(&self, storage_id: uuid::Uuid) -> Result<(), TenetError> {
+        let storage = self.get_storage_by_id(storage_id).await?;
+        let backend = self.backend.as_ref().ok_or(TenetError::NotConnected)?;
+        backend.provision(&storage).await
     }
 
     /// Deletes a storage of this tenant.
