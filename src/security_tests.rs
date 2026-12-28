@@ -134,7 +134,12 @@ fn foreign_tenant_cannot_update_test() {
             table_prefix: None,
             db_tenant_id: Some(b.id),
         };
-        assert_not_found(DbStorage::update(&b.pool, b.id, a.storage.id, storage));
+        assert_not_found(DbStorage::update(
+            b.pool().unwrap(),
+            b.id,
+            a.storage.id,
+            storage,
+        ));
         assert_eq!(
             a.storage.path,
             a.tenant.get_storage_by_id(a.storage.id).unwrap().path
@@ -146,7 +151,7 @@ fn foreign_tenant_cannot_update_test() {
             db_tenant_id: Some(b.id),
         };
         assert_not_found(DbApplication::update(
-            &b.pool,
+            b.pool().unwrap(),
             b.id,
             a.application.id,
             application,
@@ -165,7 +170,7 @@ fn foreign_tenant_cannot_update_test() {
             application_id: a.role.application_id,
             db_tenant_id: Some(b.id),
         };
-        assert_not_found(DbRole::update(&b.pool, b.id, a.role.id, role));
+        assert_not_found(DbRole::update(b.pool().unwrap(), b.id, a.role.id, role));
         assert_eq!(
             RoleType::User,
             a.tenant.get_role_by_id(a.role.id).unwrap().role_type
@@ -244,7 +249,7 @@ fn database_rejects_references_to_foreign_tenant_test() {
         let tenet = Tenet::new(url);
         let a = fixture(&tenet, "a");
         let b = fixture(&tenet, "b");
-        let pool = &b.tenant.pool;
+        let pool = b.tenant.pool().unwrap();
 
         // Bypass the checks in `Tenant` and write through the database layer.
         for db_tenant_id in [Some(b.tenant.id), None] {

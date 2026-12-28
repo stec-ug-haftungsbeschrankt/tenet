@@ -939,4 +939,28 @@ mod tests {
             }
         });
     }
+
+    #[test]
+    fn detached_tenant_never_connects_test() {
+        let new = Tenant::new("a".to_string());
+        let deserialized: Tenant =
+            serde_json::from_str(&serde_json::to_string(&new).unwrap()).unwrap();
+
+        for tenant in [new, deserialized] {
+            fn detached<T>(result: Result<T, TenetError>) -> bool {
+                matches!(result, Err(TenetError::NotConnected))
+            }
+            let id = tenant.id;
+            assert!(detached(tenant.get_users()));
+            assert!(detached(tenant.get_applications()));
+            assert!(detached(tenant.get_storages()));
+            assert!(detached(tenant.get_roles()));
+            assert!(detached(tenant.delete_user(id)));
+            assert!(detached(tenant.add_user(&NewUser::new(
+                "a@example.com",
+                "A",
+                "password"
+            ))));
+        }
+    }
 }
