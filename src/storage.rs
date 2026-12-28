@@ -2,7 +2,7 @@ use std::str::FromStr;
 
 use chrono::{NaiveDateTime, Utc};
 
-use crate::{postgresql::dbstorage::DbStorage, storage_type::StorageType};
+use crate::{TenetError, postgresql::dbstorage::DbStorage, storage_type::StorageType};
 
 #[derive(Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize)]
 pub struct Storage {
@@ -17,11 +17,16 @@ pub struct Storage {
     pub db_tenant_id: Option<uuid::Uuid>,
 }
 
-impl From<&DbStorage> for Storage {
-    fn from(value: &DbStorage) -> Self {
-        Storage {
+impl TryFrom<&DbStorage> for Storage {
+    type Error = TenetError;
+
+    fn try_from(value: &DbStorage) -> Result<Self, TenetError> {
+        let storage_type = StorageType::from_str(&value.storage_type).map_err(|_| {
+            TenetError::InvalidData(format!("unknown storage_type {:?}", value.storage_type))
+        })?;
+        Ok(Storage {
             id: value.id,
-            storage_type: StorageType::from_str(&value.storage_type).unwrap(),
+            storage_type,
             path: value.path.clone(),
             connection_string: value.connection_string.clone(),
             schema: value.schema.clone(),
@@ -29,7 +34,7 @@ impl From<&DbStorage> for Storage {
             created_at: value.created_at,
             updated_at: value.updated_at,
             db_tenant_id: value.db_tenant_id,
-        }
+        })
     }
 }
 

@@ -59,7 +59,7 @@ impl Tenant {
     /* Users */
     pub fn get_users(&self) -> Result<Vec<User>, TenetError> {
         let rows = DbUser::find_by_tenant(&self.pool, self.id)?;
-        Ok(rows.iter().map(User::from).collect())
+        rows.iter().map(User::try_from).collect()
     }
 
     pub fn get_user_ids(&self) -> Result<Vec<uuid::Uuid>, TenetError> {
@@ -79,12 +79,12 @@ impl Tenant {
         };
         let created_user = DbUser::create(&self.pool, user_message)?;
 
-        Ok(User::from(&created_user))
+        User::try_from(&created_user)
     }
 
     pub fn get_user_by_id(&self, user_id: uuid::Uuid) -> Result<User, TenetError> {
         let user = DbUser::find(&self.pool, self.id, user_id)?;
-        Ok(User::from(&user))
+        User::try_from(&user)
     }
 
     /// Deletes a user of this tenant.
@@ -119,7 +119,7 @@ impl Tenant {
             && let Ok(verified) = user.verify_password(&password)
             && verified
         {
-            return Some(User::from(&user));
+            return User::try_from(&user).ok();
         }
         None
     }
@@ -127,7 +127,7 @@ impl Tenant {
     /* Applications */
     pub fn get_applications(&self) -> Result<Vec<Application>, TenetError> {
         let rows = DbApplication::find_by_tenant(&self.pool, self.id)?;
-        Ok(rows.iter().map(Application::from).collect())
+        rows.iter().map(Application::try_from).collect()
     }
 
     pub fn get_application_by_id(
@@ -135,7 +135,7 @@ impl Tenant {
         application_id: uuid::Uuid,
     ) -> Result<Application, TenetError> {
         let application = DbApplication::find(&self.pool, self.id, application_id)?;
-        Ok(Application::from(&application))
+        Application::try_from(&application)
     }
 
     /// Creates an application in this tenant.
@@ -157,7 +157,7 @@ impl Tenant {
         };
         let created_application = DbApplication::create(&self.pool, application_message)?;
 
-        Ok(Application::from(&created_application))
+        Application::try_from(&created_application)
     }
 
     /// Deletes a application of this tenant.
@@ -172,12 +172,12 @@ impl Tenant {
     /* Storage */
     pub fn get_storages(&self) -> Result<Vec<Storage>, TenetError> {
         let rows = DbStorage::find_by_tenant(&self.pool, self.id)?;
-        Ok(rows.iter().map(Storage::from).collect())
+        rows.iter().map(Storage::try_from).collect()
     }
 
     pub fn get_storage_by_id(&self, storage_id: uuid::Uuid) -> Result<Storage, TenetError> {
         let storage = DbStorage::find(&self.pool, self.id, storage_id)?;
-        Ok(Storage::from(&storage))
+        Storage::try_from(&storage)
     }
 
     /// Creates a storage in this tenant.
@@ -194,7 +194,7 @@ impl Tenant {
         };
         let created_storage = DbStorage::create(&self.pool, storage_message)?;
 
-        Ok(Storage::from(&created_storage))
+        Storage::try_from(&created_storage)
     }
 
     /// Deletes a storage of this tenant.
@@ -209,12 +209,12 @@ impl Tenant {
     /* Roles */
     pub fn get_roles(&self) -> Result<Vec<Role>, TenetError> {
         let rows = DbRole::find_by_tenant(&self.pool, self.id)?;
-        Ok(rows.iter().map(Role::from).collect())
+        rows.iter().map(Role::try_from).collect()
     }
 
     pub fn get_role_by_id(&self, role_id: uuid::Uuid) -> Result<Role, TenetError> {
         let role = DbRole::find(&self.pool, self.id, role_id)?;
-        Ok(Role::from(&role))
+        Role::try_from(&role)
     }
 
     /// Creates a role in this tenant.
@@ -241,7 +241,7 @@ impl Tenant {
         };
         let created_role = DbRole::create(&self.pool, role_message)?;
 
-        Ok(Role::from(&created_role))
+        Role::try_from(&created_role)
     }
 
     /// Deletes a role of this tenant.
@@ -256,6 +256,6 @@ impl Tenant {
     pub fn get_roles_for_user(&self, user_id: uuid::Uuid) -> Result<Vec<Role>, TenetError> {
         let user_roles = DbRole::find_by_user(&self.pool, self.id, user_id)?;
 
-        Ok(user_roles.iter().map(Role::from).collect())
+        user_roles.iter().map(Role::try_from).collect()
     }
 }

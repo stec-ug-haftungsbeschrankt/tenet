@@ -39,6 +39,10 @@ pub enum TenetError {
     /// A unique constraint was violated; holds the name of the constraint
     #[error("Already exists: {0}")]
     AlreadyExists(String),
+
+    /// The database holds a value this version of the library cannot read
+    #[error("Invalid data in database: {0}")]
+    InvalidData(String),
 }
 
 impl From<DieselError> for TenetError {

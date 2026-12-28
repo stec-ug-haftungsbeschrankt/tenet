@@ -2,7 +2,7 @@ use std::str::FromStr;
 
 use chrono::{NaiveDateTime, Utc};
 
-use crate::{postgresql::dbrole::DbRole, role_type::RoleType};
+use crate::{TenetError, postgresql::dbrole::DbRole, role_type::RoleType};
 
 #[derive(Debug, Clone, Copy, serde_derive::Serialize, serde_derive::Deserialize)]
 pub struct Role {
@@ -15,17 +15,22 @@ pub struct Role {
     pub db_tenant_id: Option<uuid::Uuid>,
 }
 
-impl From<&DbRole> for Role {
-    fn from(value: &DbRole) -> Self {
-        Role {
+impl TryFrom<&DbRole> for Role {
+    type Error = TenetError;
+
+    fn try_from(value: &DbRole) -> Result<Self, TenetError> {
+        let role_type = RoleType::from_str(&value.role_type).map_err(|_| {
+            TenetError::InvalidData(format!("unknown role_type {:?}", value.role_type))
+        })?;
+        Ok(Role {
             id: value.id,
-            role_type: RoleType::from_str(&value.role_type).unwrap(),
+            role_type,
             user_id: value.user_id,
             application_id: value.application_id,
             created_at: value.created_at,
             updated_at: value.updated_at,
             db_tenant_id: value.db_tenant_id,
-        }
+        })
     }
 }
 
