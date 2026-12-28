@@ -41,9 +41,13 @@ impl Default for LockoutPolicy {
 /// A login session. The token itself is only returned when it is created.
 #[derive(Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize)]
 pub struct Session {
+    /// Identifier, assigned when the record is stored.
     pub id: Uuid,
+    /// The user.
     pub user_id: Uuid,
+    /// When the record was created (UTC).
     pub created_at: NaiveDateTime,
+    /// When the session ends (UTC).
     pub expires_at: NaiveDateTime,
 }
 

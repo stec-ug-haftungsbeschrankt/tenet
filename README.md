@@ -4,10 +4,24 @@
 
 Tenet is a library for managing tenants, applications, and users in SaaS environments, written in Rust. The library provides a robust foundation for developing multi-tenant applications.
 
+## Installation
+
+```bash
+cargo add stec_tenet
+cargo add tokio --features macros,rt-multi-thread
+```
+
+Requirements:
+
+- Rust 1.95 or later.
+- PostgreSQL 13 or later (tested with 16), with a database of its own, see
+  [Database](#database).
+- OpenSSL only with the `webauthn` feature.
+
 ## Key Features
 
 - **Multi-tenant Architecture**: Full support for SaaS applications with isolated tenants
-- **User Management**: Secure password storage with Argon2 encryption
+- **User Management**: Passwords stored as Argon2id hashes
 - **Role Management**: Flexible permission levels (Administrator, User)
 - **Application registry**: which applications a tenant has and where their data lives
 - **Data Storage**: PostgreSQL database as the primary data store
@@ -43,11 +57,9 @@ Currently, the following application type is supported:
 
 - **Shop**: E-commerce application
 
-## Encryption Methods
+## Password hashing
 
-The following encryption method is used for passwords:
-
-- **Argon2**: Modern, secure password hashing function
+- **Argon2id** (19 MiB, two passes). Older hashes are upgraded at login.
 
 ## Example
 
@@ -110,9 +122,10 @@ A user has at most one role per application. `Tenant::has_role` checks it;
 ## Database
 
 **Give Tenet a database of its own.** It creates the tables `tenants`, `users`,
-`storages`, `applications` and `roles` in the default schema and records its
-migrations in diesel's `__diesel_schema_migrations`. In a database shared with
-an application that has tables of those names, or diesel migrations of its own,
+`storages`, `applications`, `roles`, `user_tokens`, `sessions`, `totp`,
+`recovery_codes`, `passkeys` and `webauthn_states` in the default schema and
+records its migrations in diesel's `__diesel_schema_migrations`. In a database
+shared with an application that has tables of those names, or diesel migrations of its own,
 startup fails or migrations are silently skipped.
 
 The role used to connect needs to create tables, functions and triggers, and the
@@ -126,10 +139,13 @@ XChaCha20-Poly1305 before they reach the database, bound to their record, and
 need a key:
 
 ```rust,no_run
-use stec_tenet::{EncryptionKey, Tenet};
+use stec_tenet::{EncryptionKey, Tenet, TenetError};
 
-let key = EncryptionKey::from_hex(&std::env::var("TENET_KEY").unwrap()).unwrap();
-let tenet = Tenet::try_new_with_key("postgres://localhost/tenet".to_string(), key).await?;
+async fn connect() -> Result<Tenet, TenetError> {
+    let hex = std::env::var("TENET_KEY").expect("TENET_KEY is not set");
+    let key = EncryptionKey::from_hex(&hex)?;
+    Tenet::try_new_with_key("postgres://localhost/tenet".to_string(), key).await
+}
 ```
 
 Generate a key with `openssl rand -hex 32` and keep it in a secret manager, apart
@@ -188,6 +204,13 @@ next successful login.
 
 Upgrading from 0.3.x? See [CHANGELOG.md](CHANGELOG.md).
 
+## Upgrading
+
+`Tenet` migrates its database on connect. Back it up first. A migration stops
+without changing anything if existing data breaks a new rule; the
+[CHANGELOG](CHANGELOG.md) explains how to find the rows. Older versions of the
+library cannot use a migrated database.
+
 ## Testing
 
 We use unit/integration tests. In order to run them you need `docker` running and have `cargo-nextest` installed. You can do this with:
@@ -212,14 +235,7 @@ TENET_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432 cargo nextes
 
 CI fails if line coverage drops below 80 %.
 
-Before opening a pull request, run what CI checks:
-
-```bash
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo nextest run
-cargo test --doc
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md) for what CI checks before a merge.
 
 The minimum supported Rust version is 1.95.
 
@@ -249,6 +265,10 @@ so no long-lived token is stored. This needs a one-time setup on crates.io:
 add a trusted publisher for this repository with workflow `publish.yml` and
 environment `crates-io`.
 
+## Security and contributing
+
+See [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
-GPL-3.0-or-later
+GPL-3.0-or-later, see [LICENSE](LICENSE).

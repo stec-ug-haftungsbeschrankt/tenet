@@ -33,7 +33,12 @@ pub enum Authentication {
     /// The password is right, but the user is not logged in yet: pass
     /// `challenge` and a code to [`Tenant::complete_second_factor`], or use a
     /// passkey (feature `webauthn`).
-    SecondFactorRequired { user_id: Uuid, challenge: String },
+    SecondFactorRequired {
+        /// Who is logging in.
+        user_id: Uuid,
+        /// Proves that the password was right; single-use and short-lived.
+        challenge: String,
+    },
 }
 
 impl Authentication {
@@ -79,9 +84,13 @@ impl std::fmt::Debug for TotpEnrollment {
 /// A registered passkey or security key.
 #[derive(Debug, Clone, serde_derive::Serialize)]
 pub struct PasskeyInfo {
+    /// Identifier, assigned when the record is stored.
     pub id: Uuid,
+    /// The name the user gave the key.
     pub name: String,
+    /// When the record was created (UTC).
     pub created_at: NaiveDateTime,
+    /// When the key last completed a login (UTC).
     pub last_used_at: Option<NaiveDateTime>,
 }
 
