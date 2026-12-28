@@ -20,12 +20,8 @@ pub struct Tenant {
     pub title: String,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    #[serde(skip, default = "disconnected_pool")]
-    pub(crate) pool: Pool,
-}
-
-fn disconnected_pool() -> Pool {
-    Pool::builder().build_unchecked(diesel::r2d2::ConnectionManager::new(""))
+    #[serde(skip)]
+    pub(crate) pool: Option<Pool>,
 }
 
 impl Tenant {
@@ -35,16 +31,22 @@ impl Tenant {
             title: value.title.clone(),
             created_at: value.created_at,
             updated_at: value.updated_at,
-            pool,
+            pool: Some(pool),
         }
     }
 }
 
 impl Tenant {
+    /// The pool of the `Tenet` this handle came from.
+    pub(crate) fn pool(&self) -> Result<&Pool, TenetError> {
+        self.pool.as_ref().ok_or(TenetError::NotConnected)
+    }
+
     /// Creates a transient, unsaved `Tenant` value not yet associated with any database.
     ///
-    /// This value is not connected to a database, so calling any of `Tenant`'s
-    /// methods that read or write data will fail. Obtain a usable `Tenant` from
+    /// This value is not connected to a database, so all of `Tenant`'s methods
+    /// that read or write data return [`TenetError::NotConnected`]. The same is
+    /// true for a deserialized `Tenant`. Obtain a usable `Tenant` from
     /// `Tenet::create_tenant`, `Tenet::get_tenant_by_id`, or similar lookup methods.
     pub fn new(title: String) -> Self {
         Tenant {
@@ -52,18 +54,18 @@ impl Tenant {
             title,
             created_at: Utc::now().naive_utc(),
             updated_at: None,
-            pool: disconnected_pool(),
+            pool: None,
         }
     }
 
     /* Users */
     pub fn get_users(&self) -> Result<Vec<User>, TenetError> {
-        let rows = DbUser::find_by_tenant(&self.pool, self.id)?;
+        let rows = DbUser::find_by_tenant(self.pool()?, self.id)?;
         rows.iter().map(User::try_from).collect()
     }
 
     pub fn get_user_ids(&self) -> Result<Vec<uuid::Uuid>, TenetError> {
-        let users = DbUser::find_by_tenant(&self.pool, self.id)?;
+        let users = DbUser::find_by_tenant(self.pool()?, self.id)?;
         Ok(users.iter().map(|u| u.id).collect())
     }
 
@@ -77,13 +79,13 @@ impl Tenant {
             full_name: user.full_name.clone(),
             db_tenant_id: Some(self.id),
         };
-        let created_user = DbUser::create(&self.pool, user_message)?;
+        let created_user = DbUser::create(self.pool()?, user_message)?;
 
         User::try_from(&created_user)
     }
 
     pub fn get_user_by_id(&self, user_id: uuid::Uuid) -> Result<User, TenetError> {
-        let user = DbUser::find(&self.pool, self.id, user_id)?;
+        let user = DbUser::find(self.pool()?, self.id, user_id)?;
         User::try_from(&user)
     }
 
@@ -93,11 +95,11 @@ impl Tenant {
     ///
     /// Returns [`TenetError::NotFoundError`] if this tenant has no such user.
     pub fn delete_user(&self, user_id: uuid::Uuid) -> Result<(), TenetError> {
-        DbUser::delete(&self.pool, self.id, user_id)
+        DbUser::delete(self.pool()?, self.id, user_id)
     }
 
     pub fn contains_username(&self, username: String) -> Result<bool, TenetError> {
-        match DbUser::find_by_tenant_and_email(&self.pool, self.id, username) {
+        match DbUser::find_by_tenant_and_email(self.pool()?, self.id, username) {
             Ok(_) => Ok(true),
             Err(TenetError::NotFoundError) => Ok(false),
             Err(error) => Err(error),
@@ -110,12 +112,12 @@ impl Tenant {
     ///
     /// Returns [`TenetError::NotFoundError`] if this tenant has no such user.
     pub fn set_user_verified(&self, user_id: uuid::Uuid) -> Result<(), TenetError> {
-        DbUser::set_verified(&self.pool, self.id, user_id)
+        DbUser::set_verified(self.pool()?, self.id, user_id)
     }
 
     /// Returns the user if the password matches, without its password hash.
     pub fn authenticate_user(&self, username: String, password: String) -> Option<User> {
-        if let Ok(user) = DbUser::find_by_tenant_and_email(&self.pool, self.id, username)
+        if let Ok(user) = DbUser::find_by_tenant_and_email(self.pool().ok()?, self.id, username)
             && let Ok(verified) = user.verify_password(&password)
             && verified
         {
@@ -126,7 +128,7 @@ impl Tenant {
 
     /* Applications */
     pub fn get_applications(&self) -> Result<Vec<Application>, TenetError> {
-        let rows = DbApplication::find_by_tenant(&self.pool, self.id)?;
+        let rows = DbApplication::find_by_tenant(self.pool()?, self.id)?;
         rows.iter().map(Application::try_from).collect()
     }
 
@@ -134,7 +136,7 @@ impl Tenant {
         &self,
         application_id: uuid::Uuid,
     ) -> Result<Application, TenetError> {
-        let application = DbApplication::find(&self.pool, self.id, application_id)?;
+        let application = DbApplication::find(self.pool()?, self.id, application_id)?;
         Application::try_from(&application)
     }
 
@@ -147,7 +149,7 @@ impl Tenant {
     /// Returns [`TenetError::NotFoundError`] if `storage_id` is not a storage of this tenant.
     pub fn add_application(&self, application: &Application) -> Result<Application, TenetError> {
         if let Some(storage_id) = application.storage_id {
-            DbStorage::find(&self.pool, self.id, storage_id)?;
+            DbStorage::find(self.pool()?, self.id, storage_id)?;
         }
 
         let application_message = DbApplicationMessage {
@@ -155,7 +157,7 @@ impl Tenant {
             storage_id: application.storage_id,
             db_tenant_id: Some(self.id),
         };
-        let created_application = DbApplication::create(&self.pool, application_message)?;
+        let created_application = DbApplication::create(self.pool()?, application_message)?;
 
         Application::try_from(&created_application)
     }
@@ -166,17 +168,17 @@ impl Tenant {
     ///
     /// Returns [`TenetError::NotFoundError`] if this tenant has no such application.
     pub fn delete_application(&self, application_id: uuid::Uuid) -> Result<(), TenetError> {
-        DbApplication::delete(&self.pool, self.id, application_id)
+        DbApplication::delete(self.pool()?, self.id, application_id)
     }
 
     /* Storage */
     pub fn get_storages(&self) -> Result<Vec<Storage>, TenetError> {
-        let rows = DbStorage::find_by_tenant(&self.pool, self.id)?;
+        let rows = DbStorage::find_by_tenant(self.pool()?, self.id)?;
         rows.iter().map(Storage::try_from).collect()
     }
 
     pub fn get_storage_by_id(&self, storage_id: uuid::Uuid) -> Result<Storage, TenetError> {
-        let storage = DbStorage::find(&self.pool, self.id, storage_id)?;
+        let storage = DbStorage::find(self.pool()?, self.id, storage_id)?;
         Storage::try_from(&storage)
     }
 
@@ -192,7 +194,7 @@ impl Tenant {
             table_prefix: storage.table_prefix.clone(),
             db_tenant_id: Some(self.id),
         };
-        let created_storage = DbStorage::create(&self.pool, storage_message)?;
+        let created_storage = DbStorage::create(self.pool()?, storage_message)?;
 
         Storage::try_from(&created_storage)
     }
@@ -204,17 +206,17 @@ impl Tenant {
     /// Returns [`TenetError::NotFoundError`] if this tenant has no such storage and
     /// [`TenetError::InUse`] if an application still uses it.
     pub fn delete_storage(&self, storage_id: uuid::Uuid) -> Result<(), TenetError> {
-        DbStorage::delete(&self.pool, self.id, storage_id)
+        DbStorage::delete(self.pool()?, self.id, storage_id)
     }
 
     /* Roles */
     pub fn get_roles(&self) -> Result<Vec<Role>, TenetError> {
-        let rows = DbRole::find_by_tenant(&self.pool, self.id)?;
+        let rows = DbRole::find_by_tenant(self.pool()?, self.id)?;
         rows.iter().map(Role::try_from).collect()
     }
 
     pub fn get_role_by_id(&self, role_id: uuid::Uuid) -> Result<Role, TenetError> {
-        let role = DbRole::find(&self.pool, self.id, role_id)?;
+        let role = DbRole::find(self.pool()?, self.id, role_id)?;
         Role::try_from(&role)
     }
 
@@ -228,10 +230,10 @@ impl Tenant {
     /// does not belong to this tenant.
     pub fn add_role(&self, role: &Role) -> Result<Role, TenetError> {
         if let Some(user_id) = role.user_id {
-            DbUser::find(&self.pool, self.id, user_id)?;
+            DbUser::find(self.pool()?, self.id, user_id)?;
         }
         if let Some(application_id) = role.application_id {
-            DbApplication::find(&self.pool, self.id, application_id)?;
+            DbApplication::find(self.pool()?, self.id, application_id)?;
         }
 
         let role_message = DbRoleMessage {
@@ -240,7 +242,7 @@ impl Tenant {
             application_id: role.application_id,
             db_tenant_id: Some(self.id),
         };
-        let created_role = DbRole::create(&self.pool, role_message)?;
+        let created_role = DbRole::create(self.pool()?, role_message)?;
 
         Role::try_from(&created_role)
     }
@@ -251,11 +253,11 @@ impl Tenant {
     ///
     /// Returns [`TenetError::NotFoundError`] if this tenant has no such role.
     pub fn delete_role(&self, role_id: uuid::Uuid) -> Result<(), TenetError> {
-        DbRole::delete(&self.pool, self.id, role_id)
+        DbRole::delete(self.pool()?, self.id, role_id)
     }
 
     pub fn get_roles_for_user(&self, user_id: uuid::Uuid) -> Result<Vec<Role>, TenetError> {
-        let user_roles = DbRole::find_by_user(&self.pool, self.id, user_id)?;
+        let user_roles = DbRole::find_by_user(self.pool()?, self.id, user_id)?;
 
         user_roles.iter().map(Role::try_from).collect()
     }

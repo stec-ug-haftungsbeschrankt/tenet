@@ -23,6 +23,9 @@
 ### Security
 
 - Passwords in the query of a connection string are no longer logged ([#25]).
+- A `Tenant` created with `Tenant::new` or deserialized never opens a database
+  connection (before, it used the `PG*` environment variables); its methods
+  return `NotConnected` ([#26]).
 
 [#22]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/22
 [#31]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/31
@@ -30,6 +33,7 @@
 [#21]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/21
 [#28]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/28
 [#25]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/25
+[#26]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/26
 
 ## 0.4.0
 

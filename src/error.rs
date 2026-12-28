@@ -40,6 +40,10 @@ pub enum TenetError {
     #[error("Already exists: {0}")]
     AlreadyExists(String),
 
+    /// The value is not connected to a database
+    #[error("Not connected to a database")]
+    NotConnected,
+
     /// The record cannot be deleted because other records still use it
     #[error("Still in use")]
     InUse,
