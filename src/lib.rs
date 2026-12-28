@@ -27,6 +27,7 @@
 // A panic in a library takes down the caller: return errors instead.
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
+mod accounts;
 mod application;
 pub mod application_type;
 mod builder;
@@ -39,6 +40,7 @@ pub mod role_type;
 mod storage;
 pub mod storage_type;
 mod tenant;
+mod token;
 mod user;
 mod validation;
 
@@ -53,6 +55,7 @@ use postgresql::{
 };
 use uuid::Uuid;
 
+pub use accounts::{LockoutPolicy, Session};
 pub use application::*;
 pub use builder::TenetBuilder;
 pub use encryption::EncryptionKey;
@@ -97,6 +100,7 @@ pub struct Tenet {
     pool: Pool,
     settings: postgresql::database::Settings,
     key: Option<EncryptionKey>,
+    lockout: Option<LockoutPolicy>,
 }
 
 impl std::fmt::Debug for Tenet {
@@ -178,7 +182,7 @@ impl Tenet {
     }
 
     fn handle(&self, tenant: &DbTenant) -> Tenant {
-        Tenant::from_db(tenant, self.pool.clone(), self.key.clone())
+        Tenant::from_db(tenant, self.pool.clone(), self.key.clone(), self.lockout)
     }
 
     /// Returns a list of all tenant IDs.
@@ -343,6 +347,9 @@ impl Tenet {
 
 #[cfg(test)]
 mod security_tests;
+
+#[cfg(test)]
+mod account_tests;
 
 #[cfg(test)]
 mod builder_tests;

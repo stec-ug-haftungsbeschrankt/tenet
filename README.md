@@ -137,6 +137,19 @@ from the database and its backups. A lost key cannot be recovered. Key rotation
 is not supported yet. `Debug` output and serialized values never contain the
 connection string. Passwords are only stored as Argon2id hashes.
 
+## Account lifecycle
+
+- **E-mail verification and password reset:**
+  `create_email_verification_token` / `verify_email` and
+  `create_password_reset_token` / `reset_password_with_token`. Tokens are random,
+  single-use, expire and are stored hashed. **Sending the mail is your
+  application's job.**
+- **Sessions:** `create_session` after a successful login,
+  `authenticate_session` on each request, `revoke_session` or
+  `revoke_user_sessions` to log out. Changing or resetting the password ends all
+  sessions. Tenet stores no JWTs: every session can be revoked.
+- **Disabling:** `disable_user` / `enable_user`.
+
 ## Tenant isolation
 
 All reads and writes through a `Tenant` handle are limited to that tenant:
@@ -156,7 +169,9 @@ its `Debug` output is redacted. `User` contains neither password nor hash; check
 a password with `Tenant::authenticate_user`.
 
 `authenticate_user` answers unknown users and wrong passwords alike, in about the
-same time. It does not limit attempts: rate-limit logins in your application.
+same time. Ten failures in a row lock an account for 15 minutes
+(`TenetBuilder::lockout`); this also lets a stranger lock someone out for that
+time, so rate-limit by source address as well.
 Accounts that still have an old Argon2i hash answer faster until their
 next successful login.
 

@@ -41,6 +41,8 @@
 - The API is asynchronous (Tokio) and uses `diesel-async` instead of `libpq` and
   r2d2: add `.await`. `PG*` environment variables are no longer read, and TLS
   connections verify the server certificate ([#39]).
+- Accounts are locked for 15 minutes after ten failed logins; see
+  `TenetBuilder::lockout`. A new password ends the user's sessions ([#33]).
 
 ### Security
 
@@ -63,6 +65,8 @@
   `change_email`, `set_role`, `update_storage` and `update_application` ([#23]).
 - `Tenet::builder` (pool size, timeout, TLS, separate migrations), `_page`
   variants of the listings and `get_tenants_by_title` ([#39]).
+- E-mail verification and password reset tokens, database sessions, disabling of
+  accounts and lockout after failed logins ([#33]).
 
 ### Changed
 
@@ -88,6 +92,7 @@
 [#32]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/32
 [#24]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/24
 [#39]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/39
+[#33]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/33
 
 ## 0.4.0
 

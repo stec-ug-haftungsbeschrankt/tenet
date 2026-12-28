@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use log::info;
 
 use crate::{
-    DEFAULT_DATABASE_URL, EncryptionKey, Tenet, TenetError,
+    DEFAULT_DATABASE_URL, EncryptionKey, LockoutPolicy, Tenet, TenetError,
     postgresql::{database, dbstorage::DbStorage},
 };
 
@@ -27,6 +27,7 @@ use crate::{
 pub struct TenetBuilder {
     url: String,
     key: Option<EncryptionKey>,
+    lockout: Option<LockoutPolicy>,
     max_connections: u32,
     connection_timeout: Duration,
     run_migrations: bool,
@@ -38,6 +39,7 @@ impl TenetBuilder {
         TenetBuilder {
             url,
             key: None,
+            lockout: Some(LockoutPolicy::default()),
             max_connections: 10,
             connection_timeout: Duration::from_secs(30),
             run_migrations: true,
@@ -50,6 +52,13 @@ impl TenetBuilder {
     /// on connect.
     pub fn encryption_key(mut self, key: EncryptionKey) -> Self {
         self.key = Some(key);
+        self
+    }
+
+    /// When accounts are locked after failed logins; `None` never locks them.
+    /// The default is [`LockoutPolicy::default`].
+    pub fn lockout(mut self, policy: Option<LockoutPolicy>) -> Self {
+        self.lockout = policy;
         self
     }
 
@@ -124,6 +133,7 @@ impl TenetBuilder {
             pool,
             settings,
             key: self.key,
+            lockout: self.lockout,
         })
     }
 }

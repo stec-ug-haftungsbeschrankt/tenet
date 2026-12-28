@@ -1,8 +1,10 @@
 pub mod database;
 pub mod dbapplication;
 pub mod dbrole;
+pub mod dbsession;
 pub mod dbstorage;
 pub mod dbtenant;
+pub mod dbtoken;
 pub mod dbuser;
 
 use crate::TenetError;

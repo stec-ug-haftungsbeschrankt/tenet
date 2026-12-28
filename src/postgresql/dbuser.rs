@@ -54,6 +54,9 @@ pub struct DbUser {
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
     pub db_tenant_id: uuid::Uuid,
+    pub disabled: bool,
+    pub failed_logins: i32,
+    pub locked_until: Option<NaiveDateTime>,
 }
 
 impl From<DbUserMessage> for DbUser {
@@ -68,6 +71,9 @@ impl From<DbUserMessage> for DbUser {
             created_at: Utc::now().naive_utc(),
             updated_at: None,
             db_tenant_id: user.db_tenant_id,
+            disabled: false,
+            failed_logins: 0,
+            locked_until: None,
         }
     }
 }
@@ -218,6 +224,65 @@ impl DbUser {
                 Self::find(pool, tenant_id, id).await
             }
         }
+    }
+
+    pub async fn set_disabled(
+        pool: &Pool,
+        tenant_id: Uuid,
+        id: Uuid,
+        disabled: bool,
+    ) -> Result<(), TenetError> {
+        let mut connection = database::connection(pool).await?;
+        let affected = diesel::update(users::table)
+            .filter(users::id.eq(id))
+            .filter(users::db_tenant_id.eq(tenant_id))
+            .set(users::disabled.eq(disabled))
+            .execute(&mut *connection)
+            .await?;
+        require_affected(affected)
+    }
+
+    /// Forgets failed logins and lifts a lockout.
+    pub async fn clear_failures(pool: &Pool, tenant_id: Uuid, id: Uuid) -> Result<(), TenetError> {
+        let mut connection = database::connection(pool).await?;
+        let affected = diesel::update(users::table)
+            .filter(users::id.eq(id))
+            .filter(users::db_tenant_id.eq(tenant_id))
+            .set((
+                users::failed_logins.eq(0),
+                users::locked_until.eq(None::<NaiveDateTime>),
+            ))
+            .execute(&mut *connection)
+            .await?;
+        require_affected(affected)
+    }
+
+    /// Counts a failed login and locks the account when `max_attempts` is
+    /// reached. One statement, so concurrent attempts are all counted.
+    pub async fn record_failure(
+        pool: &Pool,
+        id: Uuid,
+        max_attempts: i32,
+        locked_until: NaiveDateTime,
+    ) -> Result<(), TenetError> {
+        let mut connection = database::connection(pool).await?;
+        diesel::sql_query(
+            "UPDATE users SET
+                failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END,
+                locked_until = CASE WHEN failed_logins + 1 >= $2 THEN $3 ELSE locked_until END
+             WHERE id = $1",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(id)
+        .bind::<diesel::sql_types::Integer, _>(max_attempts)
+        .bind::<diesel::sql_types::Timestamp, _>(locked_until)
+        .execute(&mut *connection)
+        .await?;
+        Ok(())
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.locked_until
+            .is_some_and(|until| until > Utc::now().naive_utc())
     }
 
     /// Deletes a user of the given tenant.
