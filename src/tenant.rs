@@ -121,6 +121,12 @@ impl Tenant {
             && let Ok(verified) = user.verify_password(&password)
             && verified
         {
+            // The login succeeded, so a failed upgrade must not reject it.
+            if user.needs_rehash()
+                && let Err(error) = user.rehash(self.pool().ok()?, &password)
+            {
+                log::warn!("Could not upgrade password hash: {error}");
+            }
             return User::try_from(&user).ok();
         }
         None
