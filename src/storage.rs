@@ -13,15 +13,24 @@ use crate::{
 /// deserialized, so it can be taken from a request.
 #[derive(Clone, serde_derive::Serialize, serde_derive::Deserialize)]
 pub struct Storage {
+    /// Identifier, assigned when the record is stored.
     pub id: uuid::Uuid,
+    /// The kind of storage.
     pub storage_type: StorageType,
+    /// File path, for file storages; relative to the storage root.
     pub path: Option<String>,
     #[serde(skip_serializing, default)]
+    /// PostgreSQL connection string, stored encrypted.
     pub connection_string: Option<String>,
+    /// Schema name, for schema storages.
     pub schema: Option<String>,
+    /// Table name prefix, for prefix storages.
     pub table_prefix: Option<String>,
+    /// When the record was created (UTC).
     pub created_at: NaiveDateTime,
+    /// When the record last changed (UTC).
     pub updated_at: Option<NaiveDateTime>,
+    /// The tenant the record belongs to.
     pub db_tenant_id: uuid::Uuid,
 }
 
@@ -75,6 +84,7 @@ impl Storage {
 }
 
 impl Storage {
+    /// A JSON file storage, to pass to [`crate::Tenant::add_storage`].
     pub fn new_json_file(path: impl Into<String>, tenant_id: uuid::Uuid) -> Self {
         Storage {
             id: uuid::Uuid::new_v4(),
@@ -89,6 +99,7 @@ impl Storage {
         }
     }
 
+    /// A SQLite database storage.
     pub fn new_sqlite_database(path: impl Into<String>, tenant_id: uuid::Uuid) -> Self {
         Storage {
             id: uuid::Uuid::new_v4(),
@@ -103,6 +114,7 @@ impl Storage {
         }
     }
 
+    /// A PostgreSQL database storage.
     pub fn new_postgresql_database(
         connection_string: impl Into<String>,
         tenant_id: uuid::Uuid,
@@ -120,6 +132,7 @@ impl Storage {
         }
     }
 
+    /// A PostgreSQL schema storage.
     pub fn new_postgresql_schema(
         connection_string: impl Into<String>,
         schema: impl Into<String>,
@@ -138,6 +151,7 @@ impl Storage {
         }
     }
 
+    /// A PostgreSQL table prefix storage.
     pub fn new_postgresql_table_prefix(
         connection_string: impl Into<String>,
         table_prefix: impl Into<String>,

@@ -5,13 +5,21 @@ use chrono::{NaiveDateTime, Utc};
 use crate::{TenetError, postgresql::dbrole::DbRole, role_type::RoleType};
 
 #[derive(Debug, Clone, Copy, serde_derive::Serialize, serde_derive::Deserialize)]
+/// The role a user has for one application.
 pub struct Role {
+    /// Identifier, assigned when the record is stored.
     pub id: uuid::Uuid,
+    /// The permission level.
     pub role_type: RoleType,
+    /// The user.
     pub user_id: uuid::Uuid,
+    /// The application.
     pub application_id: uuid::Uuid,
+    /// When the record was created (UTC).
     pub created_at: NaiveDateTime,
+    /// When the record last changed (UTC).
     pub updated_at: Option<NaiveDateTime>,
+    /// The tenant the record belongs to.
     pub db_tenant_id: uuid::Uuid,
 }
 
@@ -35,6 +43,7 @@ impl TryFrom<&DbRole> for Role {
 }
 
 impl Role {
+    /// A role to pass to [`crate::Tenant::add_role`].
     pub fn new(
         role_type: RoleType,
         user_id: uuid::Uuid,

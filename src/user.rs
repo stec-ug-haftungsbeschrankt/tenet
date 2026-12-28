@@ -2,7 +2,9 @@ use std::str::FromStr;
 
 use chrono::NaiveDateTime;
 
-use crate::{TenetError, encryption_modes::EncryptionModes, postgresql::dbuser::DbUser};
+use crate::{
+    TenetError, password_hash_algorithm::PasswordHashAlgorithm, postgresql::dbuser::DbUser,
+};
 
 /// A stored user, as returned by [`crate::Tenant`].
 ///
@@ -10,13 +12,21 @@ use crate::{TenetError, encryption_modes::EncryptionModes, postgresql::dbuser::D
 /// or logged. Passwords are checked with [`crate::Tenant::authenticate_user`].
 #[derive(Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize)]
 pub struct User {
+    /// Identifier, assigned when the record is stored.
     pub id: uuid::Uuid,
-    pub encryption_mode: EncryptionModes,
+    /// How the password is hashed.
+    pub password_hash_algorithm: PasswordHashAlgorithm,
+    /// E-mail address, unique within the tenant.
     pub email: String,
+    /// Whether the user has shown that the address is theirs.
     pub email_verified: bool,
+    /// The display name.
     pub full_name: String,
+    /// When the record was created (UTC).
     pub created_at: NaiveDateTime,
+    /// When the record last changed (UTC).
     pub updated_at: Option<NaiveDateTime>,
+    /// The tenant the record belongs to.
     pub db_tenant_id: uuid::Uuid,
 }
 
@@ -24,15 +34,16 @@ impl TryFrom<&DbUser> for User {
     type Error = TenetError;
 
     fn try_from(value: &DbUser) -> Result<Self, TenetError> {
-        let encryption_mode = EncryptionModes::from_str(&value.encryption_mode).map_err(|_| {
-            TenetError::InvalidData(format!(
-                "unknown encryption_mode {:?}",
-                value.encryption_mode
-            ))
-        })?;
+        let password_hash_algorithm = PasswordHashAlgorithm::from_str(&value.encryption_mode)
+            .map_err(|_| {
+                TenetError::InvalidData(format!(
+                    "unknown password_hash_algorithm {:?}",
+                    value.encryption_mode
+                ))
+            })?;
         Ok(User {
             id: value.id,
-            encryption_mode,
+            password_hash_algorithm,
             email: value.email.clone(),
             email_verified: value.email_verified,
             full_name: value.full_name.clone(),
@@ -49,11 +60,15 @@ impl TryFrom<&DbUser> for User {
 /// is never serialized, and its `Debug` output redacts the password.
 #[derive(Clone, serde_derive::Deserialize)]
 pub struct NewUser {
+    /// E-mail address, unique within the tenant.
     pub email: String,
+    /// The display name.
     pub full_name: String,
     /// Plaintext password; only its Argon2 hash is stored.
     pub password: String,
-    pub encryption_mode: EncryptionModes,
+    /// How the password is hashed.
+    pub password_hash_algorithm: PasswordHashAlgorithm,
+    /// Whether the user has shown that the address is theirs.
     pub email_verified: bool,
 }
 
@@ -68,7 +83,7 @@ impl NewUser {
             email: email.into(),
             full_name: full_name.into(),
             password: password.into(),
-            encryption_mode: EncryptionModes::Argon2,
+            password_hash_algorithm: PasswordHashAlgorithm::Argon2,
             email_verified: false,
         }
     }
@@ -80,7 +95,7 @@ impl std::fmt::Debug for NewUser {
             .field("email", &self.email)
             .field("full_name", &self.full_name)
             .field("password", &"<redacted>")
-            .field("encryption_mode", &self.encryption_mode)
+            .field("password_hash_algorithm", &self.password_hash_algorithm)
             .field("email_verified", &self.email_verified)
             .finish()
     }

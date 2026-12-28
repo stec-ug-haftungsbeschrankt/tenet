@@ -24,24 +24,29 @@
 //! # }
 //! ```
 
+#![warn(missing_docs)]
 // A panic in a library takes down the caller: return errors instead.
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 mod accounts;
 mod application;
+/// The kinds of applications.
 pub mod application_type;
 mod backend;
 mod builder;
 mod encryption;
-pub mod encryption_modes;
 mod error;
 mod mfa;
 mod page;
 #[cfg(feature = "webauthn")]
 mod passkey;
+/// Password hash algorithms.
+pub mod password_hash_algorithm;
 mod role;
+/// Permission levels.
 pub mod role_type;
 mod storage;
+/// Kinds of storage.
 pub mod storage_type;
 mod tenant;
 mod token;
@@ -370,6 +375,11 @@ impl Tenet {
 #[cfg(test)]
 mod security_tests;
 
+/// Compiles the examples of the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 #[cfg(test)]
 mod account_tests;
 
@@ -592,7 +602,10 @@ mod tests {
             let created_user = tenant.add_user(&user).await.unwrap();
 
             assert_eq!(user.full_name, created_user.full_name);
-            assert_eq!(user.encryption_mode, created_user.encryption_mode);
+            assert_eq!(
+                user.password_hash_algorithm,
+                created_user.password_hash_algorithm
+            );
             assert_eq!(user.email, created_user.email);
             assert_eq!(user.email_verified, created_user.email_verified);
             assert_eq!(tenant.id, created_user.db_tenant_id);

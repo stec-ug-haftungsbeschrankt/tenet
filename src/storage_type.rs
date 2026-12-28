@@ -3,11 +3,17 @@ use std::{fmt::Display, str::FromStr};
 #[derive(
     Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize, PartialEq, PartialOrd,
 )]
+/// The kinds of storage.
 pub enum StorageType {
+    /// A JSON file.
     JsonFile,
+    /// A SQLite database file.
     SqliteDatabase,
+    /// A PostgreSQL database of its own.
     PostgreSqlDatabase,
+    /// A schema in a PostgreSQL database.
     PostgreSqlSchema,
+    /// Tables with a common name prefix.
     PostgreSqlTablePrefix,
 }
 

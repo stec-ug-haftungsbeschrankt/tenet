@@ -20,10 +20,17 @@ use crate::{
 };
 
 #[derive(Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize)]
+/// A tenant, and the handle for everything that belongs to it.
+///
+/// Obtain it from a [`crate::Tenet`]. All methods are limited to this tenant.
 pub struct Tenant {
+    /// Identifier, assigned when the record is stored.
     pub id: uuid::Uuid,
+    /// The name of the tenant; not unique.
     pub title: String,
+    /// When the record was created (UTC).
     pub created_at: NaiveDateTime,
+    /// When the record last changed (UTC).
     pub updated_at: Option<NaiveDateTime>,
     #[serde(skip)]
     pub(crate) pool: Option<Pool>,
@@ -88,6 +95,7 @@ impl Tenant {
     }
 
     /* Users */
+    /// The users of this tenant, oldest first.
     pub async fn get_users(&self) -> Result<Vec<User>, TenetError> {
         self.users(None).await
     }
@@ -102,6 +110,7 @@ impl Tenant {
         rows.iter().map(User::try_from).collect()
     }
 
+    /// The IDs of the users of this tenant.
     pub async fn get_user_ids(&self) -> Result<Vec<uuid::Uuid>, TenetError> {
         let users = DbUser::find_by_tenant(self.pool()?, self.id, None).await?;
         Ok(users.iter().map(|u| u.id).collect())
@@ -123,7 +132,7 @@ impl Tenant {
             email: validation::email(&user.email)?,
             email_verified: user.email_verified,
             password: user.password.clone(),
-            encryption_mode: user.encryption_mode.to_string(),
+            encryption_mode: user.password_hash_algorithm.to_string(),
             full_name: validation::not_blank("full name", &user.full_name)?,
             db_tenant_id: self.id,
         };
@@ -132,6 +141,11 @@ impl Tenant {
         User::try_from(&created_user)
     }
 
+    /// The user with this ID.
+    ///
+    /// # Errors
+    ///
+    /// [`TenetError::NotFoundError`] if this tenant has no such user.
     pub async fn get_user_by_id(&self, user_id: uuid::Uuid) -> Result<User, TenetError> {
         let user = DbUser::find(self.pool()?, self.id, user_id).await?;
         User::try_from(&user)
@@ -146,6 +160,7 @@ impl Tenant {
         DbUser::delete(self.pool()?, self.id, user_id).await
     }
 
+    /// Whether a user of this tenant has this e-mail address.
     pub async fn contains_username(&self, username: String) -> Result<bool, TenetError> {
         match DbUser::find_by_tenant_and_email(self.pool()?, self.id, username).await {
             Ok(_) => Ok(true),
@@ -308,6 +323,7 @@ impl Tenant {
     }
 
     /* Applications */
+    /// The applications of this tenant, oldest first.
     pub async fn get_applications(&self) -> Result<Vec<Application>, TenetError> {
         self.applications(None).await
     }
@@ -322,6 +338,11 @@ impl Tenant {
         rows.iter().map(Application::try_from).collect()
     }
 
+    /// The application with this ID.
+    ///
+    /// # Errors
+    ///
+    /// [`TenetError::NotFoundError`] if this tenant has no such application.
     pub async fn get_application_by_id(
         &self,
         application_id: uuid::Uuid,
@@ -392,6 +413,7 @@ impl Tenant {
         Storage::from_db(row, self.key.as_ref())
     }
 
+    /// The storages of this tenant, oldest first.
     pub async fn get_storages(&self) -> Result<Vec<Storage>, TenetError> {
         self.storages(None).await
     }
@@ -406,6 +428,11 @@ impl Tenant {
         rows.iter().map(|row| self.storage(row)).collect()
     }
 
+    /// The storage with this ID.
+    ///
+    /// # Errors
+    ///
+    /// [`TenetError::NotFoundError`] if this tenant has no such storage.
     pub async fn get_storage_by_id(&self, storage_id: uuid::Uuid) -> Result<Storage, TenetError> {
         let storage = DbStorage::find(self.pool()?, self.id, storage_id).await?;
         self.storage(&storage)
@@ -510,6 +537,7 @@ impl Tenant {
         rows.iter().map(Role::try_from).collect()
     }
 
+    /// The role assignments of this tenant, oldest first.
     pub async fn get_roles(&self) -> Result<Vec<Role>, TenetError> {
         self.roles(None).await
     }
@@ -524,6 +552,11 @@ impl Tenant {
         rows.iter().map(Role::try_from).collect()
     }
 
+    /// The role assignment with this ID.
+    ///
+    /// # Errors
+    ///
+    /// [`TenetError::NotFoundError`] if this tenant has no such role.
     pub async fn get_role_by_id(&self, role_id: uuid::Uuid) -> Result<Role, TenetError> {
         let role = DbRole::find(self.pool()?, self.id, role_id).await?;
         Role::try_from(&role)
@@ -583,6 +616,7 @@ impl Tenant {
         DbRole::delete(self.pool()?, self.id, role_id).await
     }
 
+    /// The roles of a user, at most one per application.
     pub async fn get_roles_for_user(&self, user_id: uuid::Uuid) -> Result<Vec<Role>, TenetError> {
         let user_roles = DbRole::find_by_user(self.pool()?, self.id, user_id).await?;
 

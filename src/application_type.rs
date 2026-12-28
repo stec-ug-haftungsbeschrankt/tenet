@@ -2,7 +2,9 @@ use std::{fmt::Display, str::FromStr};
 #[derive(
     Debug, Clone, Copy, serde_derive::Serialize, serde_derive::Deserialize, PartialEq, PartialOrd,
 )]
+/// The kinds of applications.
 pub enum ApplicationType {
+    /// An e-commerce application.
     Shop,
 }
 

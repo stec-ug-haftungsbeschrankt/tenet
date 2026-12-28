@@ -7,12 +7,19 @@ use crate::{
 };
 
 #[derive(Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize)]
+/// An application of a tenant.
 pub struct Application {
+    /// Identifier, assigned when the record is stored.
     pub id: uuid::Uuid,
+    /// The kind of application.
     pub application_type: ApplicationType,
+    /// The storage of the application's data, if any.
     pub storage_id: Option<uuid::Uuid>,
+    /// When the record was created (UTC).
     pub created_at: NaiveDateTime,
+    /// When the record last changed (UTC).
     pub updated_at: Option<NaiveDateTime>,
+    /// The tenant the record belongs to.
     pub db_tenant_id: uuid::Uuid,
 }
 
@@ -39,6 +46,7 @@ impl TryFrom<&DbApplication> for Application {
 }
 
 impl Application {
+    /// An application to pass to [`crate::Tenant::add_application`].
     pub fn new(
         application_type: ApplicationType,
         storage_id: uuid::Uuid,
