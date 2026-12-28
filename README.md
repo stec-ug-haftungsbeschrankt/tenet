@@ -94,6 +94,11 @@ Deciding who may call these methods is up to the application.
 its `Debug` output is redacted. `User` contains neither password nor hash; check
 a password with `Tenant::authenticate_user`.
 
+`authenticate_user` answers unknown users and wrong passwords alike, in about the
+same time. It does not limit attempts: rate-limit logins in your application.
+Accounts that still have an old Argon2i hash answer faster until their
+next successful login.
+
 Upgrading from 0.3.x? See [CHANGELOG.md](CHANGELOG.md).
 
 ## Testing

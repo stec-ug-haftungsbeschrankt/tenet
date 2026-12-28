@@ -19,6 +19,8 @@
   `Result`; `get_tenant_by_id` returns `Result<Tenant, _>` instead of an `Option` ([#31]).
 - `TenetError` is `#[non_exhaustive]`, has a new `AlreadyExists` variant, reports
   missing rows as `NotFoundError` and includes the cause in its message ([#31]).
+- `Tenant::authenticate_user` returns `Result<Option<User>, TenetError>`, so a
+  database failure is no longer reported as wrong credentials ([#19]).
 
 ### Security
 
@@ -28,6 +30,8 @@
   return `NotConnected` ([#26]).
 - Passwords are hashed with Argon2id (19 MiB). Existing hashes keep working and
   are upgraded at the next successful login ([#18]).
+- `authenticate_user` takes about as long for unknown users as for known ones
+  ([#19]).
 
 [#22]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/22
 [#31]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/31
@@ -37,6 +41,7 @@
 [#25]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/25
 [#26]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/26
 [#18]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/18
+[#19]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/19
 
 ## 0.4.0
 
