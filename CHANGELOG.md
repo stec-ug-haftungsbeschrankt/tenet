@@ -10,6 +10,7 @@
 - Tenants, users and applications with related data can be deleted; related
   records are removed with them. Deleting a storage that is in use returns the
   new `InUse` error ([#21]).
+- `updated_at` is set, in UTC, whenever a record changes ([#28]).
 
 ### Breaking changes
 
@@ -23,6 +24,7 @@
 [#31]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/31
 [#20]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/20
 [#21]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/21
+[#28]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/28
 
 ## 0.4.0
 
