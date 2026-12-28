@@ -68,10 +68,4 @@ diesel::joinable!(roles -> users (user_id));
 diesel::joinable!(storages -> tenants (db_tenant_id));
 diesel::joinable!(users -> tenants (db_tenant_id));
 
-diesel::allow_tables_to_appear_in_same_query!(
-    applications,
-    roles,
-    storages,
-    tenants,
-    users,
-);
+diesel::allow_tables_to_appear_in_same_query!(applications, roles, storages, tenants, users,);

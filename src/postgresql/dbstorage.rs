@@ -1,19 +1,14 @@
 use chrono::{NaiveDateTime, Utc};
-use uuid::Uuid;
-use serde::{Serialize, Deserialize};
-use diesel::{
-    self,
-    Queryable,
-    Insertable,
-};
 use diesel::prelude::*;
+use diesel::{self, Insertable, Queryable};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-use super::{database, require_affected};
 use super::database::Pool;
 use super::dbtenant::DbTenant;
+use super::{database, require_affected};
 use crate::TenetError;
 use crate::schema::storages;
-
 
 #[derive(Serialize, Deserialize, PartialEq, AsChangeset)]
 #[diesel(belongs_to(DbTenant))]
@@ -24,11 +19,12 @@ pub struct DbStorageMessage {
     pub connection_string: Option<String>,
     pub schema: Option<String>,
     pub table_prefix: Option<String>,
-    pub db_tenant_id: Option<uuid::Uuid>
+    pub db_tenant_id: Option<uuid::Uuid>,
 }
 
-
-#[derive(Debug, Serialize, Deserialize, Identifiable, Associations, PartialEq, Queryable, Insertable)]
+#[derive(
+    Debug, Serialize, Deserialize, Identifiable, Associations, PartialEq, Queryable, Insertable,
+)]
 #[diesel(belongs_to(DbTenant))]
 #[diesel(table_name = storages)]
 pub struct DbStorage {
@@ -40,36 +36,31 @@ pub struct DbStorage {
     pub table_prefix: Option<String>,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub db_tenant_id: Option<uuid::Uuid>
+    pub db_tenant_id: Option<uuid::Uuid>,
 }
 
 impl From<DbStorageMessage> for DbStorage {
     fn from(storage: DbStorageMessage) -> Self {
-        DbStorage { 
-            id: uuid::Uuid::new_v4(), 
-            storage_type: storage.storage_type, 
-            path: storage.path, 
-            connection_string: storage.connection_string, 
-            schema: storage.schema, 
-            table_prefix: storage.table_prefix, 
+        DbStorage {
+            id: uuid::Uuid::new_v4(),
+            storage_type: storage.storage_type,
+            path: storage.path,
+            connection_string: storage.connection_string,
+            schema: storage.schema,
+            table_prefix: storage.table_prefix,
             created_at: Utc::now().naive_utc(),
             updated_at: None,
-            db_tenant_id: storage.db_tenant_id
+            db_tenant_id: storage.db_tenant_id,
         }
     }
 }
 
-
 impl DbStorage {
-    pub fn find_all(pool: &Pool) -> Result<Vec<Self>, TenetError> {
-        let mut connection = database::connection(pool)?;
-        let storages = storages::table.load::<DbStorage>(&mut connection)?;
-        Ok(storages)
-    }
-
     pub fn find_by_tenant(pool: &Pool, id: Uuid) -> Result<Vec<Self>, TenetError> {
         let mut connection = database::connection(pool)?;
-        let storages = storages::table.filter(storages::db_tenant_id.eq(id)).load(&mut connection)?;
+        let storages = storages::table
+            .filter(storages::db_tenant_id.eq(id))
+            .load(&mut connection)?;
         Ok(storages)
     }
 
@@ -95,7 +86,12 @@ impl DbStorage {
 
     /// Updates a record of the given tenant. The record cannot be moved to another tenant.
     #[allow(dead_code)] // no public update API yet, see issue #23
-    pub fn update(pool: &Pool, tenant_id: Uuid, id: Uuid, mut storage: DbStorageMessage) -> Result<Self, TenetError> {
+    pub fn update(
+        pool: &Pool,
+        tenant_id: Uuid,
+        id: Uuid,
+        mut storage: DbStorageMessage,
+    ) -> Result<Self, TenetError> {
         let mut connection = database::connection(pool)?;
         storage.db_tenant_id = Some(tenant_id);
 
@@ -115,9 +111,9 @@ impl DbStorage {
         let affected = diesel::delete(
             storages::table
                 .filter(storages::id.eq(id))
-                .filter(storages::db_tenant_id.eq(tenant_id))
-            )
-            .execute(&mut connection)?;
+                .filter(storages::db_tenant_id.eq(tenant_id)),
+        )
+        .execute(&mut connection)?;
         require_affected(affected)
     }
 }

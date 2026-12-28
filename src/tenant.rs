@@ -1,18 +1,19 @@
-use chrono::{Utc, NaiveDateTime};
+use chrono::{NaiveDateTime, Utc};
 
 use crate::{
+    Application, Role, Storage,
     error::TenetError,
     postgresql::database::Pool,
+    postgresql::{
+        dbapplication::{DbApplication, DbApplicationMessage},
+        dbrole::{DbRole, DbRoleMessage},
+        dbstorage::{DbStorage, DbStorageMessage},
+        dbtenant::DbTenant,
+        dbuser::{DbUser, DbUserMessage},
+        require_found,
+    },
     user::{NewUser, User},
-    postgresql::{require_found, dbtenant::DbTenant, dbuser::{DbUser, DbUserMessage},
-    dbapplication::{DbApplication, DbApplicationMessage},
-    dbrole::{DbRole, DbRoleMessage},
-    dbstorage::{DbStorage, DbStorageMessage}},
-    Application,
-    Role,
-    Storage
 };
-
 
 #[derive(Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize)]
 pub struct Tenant {
@@ -21,7 +22,7 @@ pub struct Tenant {
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
     #[serde(skip, default = "disconnected_pool")]
-    pub(crate) pool: Pool
+    pub(crate) pool: Pool,
 }
 
 fn disconnected_pool() -> Pool {
@@ -35,7 +36,7 @@ impl Tenant {
             title: value.title.clone(),
             created_at: value.created_at,
             updated_at: value.updated_at,
-            pool
+            pool,
         }
     }
 }
@@ -52,7 +53,7 @@ impl Tenant {
             title,
             created_at: Utc::now().naive_utc(),
             updated_at: None,
-            pool: disconnected_pool()
+            pool: disconnected_pool(),
         }
     }
 
@@ -79,7 +80,7 @@ impl Tenant {
             password: user.password.clone(),
             encryption_mode: user.encryption_mode.to_string(),
             full_name: user.full_name.clone(),
-            db_tenant_id: Some(self.id)
+            db_tenant_id: Some(self.id),
         };
         let created_user = DbUser::create(&self.pool, user_message)?;
 
@@ -115,12 +116,11 @@ impl Tenant {
 
     /// Returns the user if the password matches, without its password hash.
     pub fn authenticate_user(&self, username: String, password: String) -> Option<User> {
-        if let Ok(user) = DbUser::find_by_tenant_and_email(&self.pool, self.id, username) {
-            if let Ok(verified) = user.verify_password(&password) {
-                if verified {
-                    return Some(User::from(&user))
-                }
-            }
+        if let Ok(user) = DbUser::find_by_tenant_and_email(&self.pool, self.id, username)
+            && let Ok(verified) = user.verify_password(&password)
+            && verified
+        {
+            return Some(User::from(&user));
         }
         None
     }
@@ -133,7 +133,10 @@ impl Tenant {
         Vec::new()
     }
 
-    pub fn get_application_by_id(&self, application_id: uuid::Uuid) -> Result<Application, TenetError> {
+    pub fn get_application_by_id(
+        &self,
+        application_id: uuid::Uuid,
+    ) -> Result<Application, TenetError> {
         let application = DbApplication::find(&self.pool, self.id, application_id)?;
         Ok(Application::from(&application))
     }
@@ -153,7 +156,7 @@ impl Tenant {
         let application_message = DbApplicationMessage {
             application_type: application.application_type.to_string(),
             storage_id: application.storage_id,
-            db_tenant_id: Some(self.id)
+            db_tenant_id: Some(self.id),
         };
         let created_application = DbApplication::create(&self.pool, application_message)?;
 
@@ -192,7 +195,7 @@ impl Tenant {
             connection_string: storage.connection_string.clone(),
             schema: storage.schema.clone(),
             table_prefix: storage.table_prefix.clone(),
-            db_tenant_id: Some(self.id)
+            db_tenant_id: Some(self.id),
         };
         let created_storage = DbStorage::create(&self.pool, storage_message)?;
 
@@ -241,7 +244,7 @@ impl Tenant {
             role_type: role.role_type.to_string(),
             user_id: role.user_id,
             application_id: role.application_id,
-            db_tenant_id: Some(self.id)
+            db_tenant_id: Some(self.id),
         };
         let created_role = DbRole::create(&self.pool, role_message)?;
 

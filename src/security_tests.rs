@@ -30,25 +30,48 @@ struct Fixture {
 
 fn fixture(tenet: &Tenet, name: &str) -> Fixture {
     let tenant = tenet.create_tenant(name.to_string()).unwrap();
-    let storage = tenant.add_storage(&Storage::new_json_file(name, tenant.id)).unwrap();
+    let storage = tenant
+        .add_storage(&Storage::new_json_file(name, tenant.id))
+        .unwrap();
     let application = tenant
-        .add_application(&Application::new(ApplicationType::Shop, storage.id, tenant.id))
+        .add_application(&Application::new(
+            ApplicationType::Shop,
+            storage.id,
+            tenant.id,
+        ))
         .unwrap();
     let user = tenant
         .add_user(&NewUser::new(format!("{name}@example.com"), name, PASSWORD))
         .unwrap();
     let role = tenant
-        .add_role(&Role::new(RoleType::User, user.id, application.id, tenant.id))
+        .add_role(&Role::new(
+            RoleType::User,
+            user.id,
+            application.id,
+            tenant.id,
+        ))
         .unwrap();
-    Fixture { tenant, storage, application, user, role }
+    Fixture {
+        tenant,
+        storage,
+        application,
+        user,
+        role,
+    }
 }
 
 fn assert_not_found<T>(result: Result<T, TenetError>) {
-    assert!(matches!(result, Err(TenetError::NotFoundError)), "expected NotFoundError");
+    assert!(
+        matches!(result, Err(TenetError::NotFoundError)),
+        "expected NotFoundError"
+    );
 }
 
 fn assert_database_error<T>(result: Result<T, TenetError>) {
-    assert!(matches!(result, Err(TenetError::DatabaseError(_))), "expected DatabaseError");
+    assert!(
+        matches!(result, Err(TenetError::DatabaseError(_))),
+        "expected DatabaseError"
+    );
 }
 
 #[test]
@@ -112,15 +135,29 @@ fn foreign_tenant_cannot_update_test() {
             db_tenant_id: Some(b.id),
         };
         assert_not_found(DbStorage::update(&b.pool, b.id, a.storage.id, storage));
-        assert_eq!(a.storage.path, a.tenant.get_storage_by_id(a.storage.id).unwrap().path);
+        assert_eq!(
+            a.storage.path,
+            a.tenant.get_storage_by_id(a.storage.id).unwrap().path
+        );
 
         let application = DbApplicationMessage {
             application_type: a.application.application_type.to_string(),
             storage_id: None,
             db_tenant_id: Some(b.id),
         };
-        assert_not_found(DbApplication::update(&b.pool, b.id, a.application.id, application));
-        assert_eq!(Some(a.storage.id), a.tenant.get_application_by_id(a.application.id).unwrap().storage_id);
+        assert_not_found(DbApplication::update(
+            &b.pool,
+            b.id,
+            a.application.id,
+            application,
+        ));
+        assert_eq!(
+            Some(a.storage.id),
+            a.tenant
+                .get_application_by_id(a.application.id)
+                .unwrap()
+                .storage_id
+        );
 
         let role = DbRoleMessage {
             role_type: RoleType::Administrator.to_string(),
@@ -129,7 +166,10 @@ fn foreign_tenant_cannot_update_test() {
             db_tenant_id: Some(b.id),
         };
         assert_not_found(DbRole::update(&b.pool, b.id, a.role.id, role));
-        assert_eq!(RoleType::User, a.tenant.get_role_by_id(a.role.id).unwrap().role_type);
+        assert_eq!(
+            RoleType::User,
+            a.tenant.get_role_by_id(a.role.id).unwrap().role_type
+        );
     });
 }
 
@@ -145,9 +185,16 @@ fn add_ignores_foreign_tenant_id_test() {
         let application = b
             .add_application(&Application::new(ApplicationType::Shop, storage.id, a.id))
             .unwrap();
-        let user = b.add_user(&NewUser::new("x@example.com", "X", PASSWORD)).unwrap();
+        let user = b
+            .add_user(&NewUser::new("x@example.com", "X", PASSWORD))
+            .unwrap();
         let role = b
-            .add_role(&Role::new(RoleType::Administrator, user.id, application.id, a.id))
+            .add_role(&Role::new(
+                RoleType::Administrator,
+                user.id,
+                application.id,
+                a.id,
+            ))
             .unwrap();
 
         assert_eq!(Some(b.id), storage.db_tenant_id);
@@ -170,11 +217,22 @@ fn add_rejects_references_to_foreign_tenant_test() {
         let tenant = &b.tenant;
 
         assert_not_found(tenant.add_application(&Application::new(
-            ApplicationType::Shop, a.storage.id, tenant.id)));
+            ApplicationType::Shop,
+            a.storage.id,
+            tenant.id,
+        )));
         assert_not_found(tenant.add_role(&Role::new(
-            RoleType::Administrator, a.user.id, b.application.id, tenant.id)));
+            RoleType::Administrator,
+            a.user.id,
+            b.application.id,
+            tenant.id,
+        )));
         assert_not_found(tenant.add_role(&Role::new(
-            RoleType::Administrator, b.user.id, a.application.id, tenant.id)));
+            RoleType::Administrator,
+            b.user.id,
+            a.application.id,
+            tenant.id,
+        )));
         assert_eq!(1, tenant.get_applications().len());
         assert_eq!(1, tenant.get_roles().len());
     });
@@ -190,20 +248,26 @@ fn database_rejects_references_to_foreign_tenant_test() {
 
         // Bypass the checks in `Tenant` and write through the database layer.
         for db_tenant_id in [Some(b.tenant.id), None] {
-            assert_database_error(DbApplication::create(pool, DbApplicationMessage {
-                application_type: ApplicationType::Shop.to_string(),
-                storage_id: Some(a.storage.id),
-                db_tenant_id,
-            }));
+            assert_database_error(DbApplication::create(
+                pool,
+                DbApplicationMessage {
+                    application_type: ApplicationType::Shop.to_string(),
+                    storage_id: Some(a.storage.id),
+                    db_tenant_id,
+                },
+            ));
             for (user_id, application_id) in
                 [(a.user.id, b.application.id), (b.user.id, a.application.id)]
             {
-                assert_database_error(DbRole::create(pool, DbRoleMessage {
-                    role_type: RoleType::Administrator.to_string(),
-                    user_id: Some(user_id),
-                    application_id: Some(application_id),
-                    db_tenant_id,
-                }));
+                assert_database_error(DbRole::create(
+                    pool,
+                    DbRoleMessage {
+                        role_type: RoleType::Administrator.to_string(),
+                        user_id: Some(user_id),
+                        application_id: Some(application_id),
+                        db_tenant_id,
+                    },
+                ));
             }
         }
     });
@@ -261,7 +325,9 @@ fn migration_stops_on_cross_tenant_data_test() {
         let error = Tenet::try_new(url.clone()).unwrap_err().to_string();
         assert!(error.contains("applications->storages: 1"), "{error}");
 
-        connection.batch_execute("DELETE FROM applications;").unwrap();
+        connection
+            .batch_execute("DELETE FROM applications;")
+            .unwrap();
         Tenet::try_new(url).unwrap();
     });
 }
@@ -307,6 +373,10 @@ fn set_user_verified_verifies_user_test() {
         assert!(user.email_verified);
         assert!(user.updated_at.is_some());
         // Verifying must not touch the stored password.
-        assert!(a.tenant.authenticate_user(a.user.email.clone(), PASSWORD.to_string()).is_some());
+        assert!(
+            a.tenant
+                .authenticate_user(a.user.email.clone(), PASSWORD.to_string())
+                .is_some()
+        );
     });
 }

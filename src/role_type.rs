@@ -1,4 +1,4 @@
-use std::{str::FromStr, fmt::Display};
+use std::{fmt::Display, str::FromStr};
 
 /// Represents the different user roles in the system.
 ///
@@ -18,12 +18,14 @@ use std::{str::FromStr, fmt::Display};
 /// let parsed_role = RoleType::from_str("Administrator").unwrap();
 /// assert_eq!(parsed_role, RoleType::Administrator);
 /// ```
-#[derive(Debug, Clone, Copy, serde_derive::Serialize, serde_derive::Deserialize, PartialEq, PartialOrd)]
+#[derive(
+    Debug, Clone, Copy, serde_derive::Serialize, serde_derive::Deserialize, PartialEq, PartialOrd,
+)]
 pub enum RoleType {
     /// Administrator role with comprehensive permissions
     Administrator = 99,
     /// Standard user role with limited permissions
-    User = 50
+    User = 50,
 }
 
 impl FromStr for RoleType {
@@ -40,9 +42,9 @@ impl FromStr for RoleType {
     /// Returns an empty error if the string doesn't match a valid `RoleType`.
     fn from_str(input: &str) -> Result<RoleType, Self::Err> {
         match input {
-            "Administrator"  => Ok(RoleType::Administrator),
+            "Administrator" => Ok(RoleType::Administrator),
             "User" => Ok(RoleType::User),
-            _  => Err(()),
+            _ => Err(()),
         }
     }
 }

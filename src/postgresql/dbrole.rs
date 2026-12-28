@@ -1,19 +1,14 @@
 use chrono::{NaiveDateTime, Utc};
-use uuid::Uuid;
-use serde::{Serialize, Deserialize};
-use diesel::{
-    self,
-    Queryable,
-    Insertable,
-};
 use diesel::prelude::*;
+use diesel::{self, Insertable, Queryable};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-use super::{database, require_affected};
 use super::database::Pool;
 use super::dbtenant::DbTenant;
+use super::{database, require_affected};
 use crate::TenetError;
 use crate::schema::roles;
-
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, AsChangeset)]
 #[diesel(belongs_to(DbTenant))]
@@ -22,12 +17,12 @@ pub struct DbRoleMessage {
     pub role_type: String,
     pub user_id: Option<uuid::Uuid>,
     pub application_id: Option<uuid::Uuid>,
-    pub db_tenant_id: Option<uuid::Uuid>
+    pub db_tenant_id: Option<uuid::Uuid>,
 }
 
-
-
-#[derive(Debug, Serialize, Deserialize, Identifiable, Associations, PartialEq, Queryable, Insertable)]
+#[derive(
+    Debug, Serialize, Deserialize, Identifiable, Associations, PartialEq, Queryable, Insertable,
+)]
 #[diesel(belongs_to(DbTenant))]
 #[diesel(table_name = roles)]
 pub struct DbRole {
@@ -37,9 +32,8 @@ pub struct DbRole {
     pub application_id: Option<uuid::Uuid>,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub db_tenant_id: Option<uuid::Uuid>
+    pub db_tenant_id: Option<uuid::Uuid>,
 }
-
 
 impl From<DbRoleMessage> for DbRole {
     fn from(role: DbRoleMessage) -> Self {
@@ -50,27 +44,25 @@ impl From<DbRoleMessage> for DbRole {
             application_id: role.application_id,
             created_at: Utc::now().naive_utc(),
             updated_at: None,
-            db_tenant_id: role.db_tenant_id
+            db_tenant_id: role.db_tenant_id,
         }
     }
 }
 
-
-
 impl DbRole {
-    pub fn find_all(pool: &Pool) -> Result<Vec<Self>, TenetError> {
-        let mut connection = database::connection(pool)?;
-        let roles = roles::table.load::<DbRole>(&mut connection)?;
-        Ok(roles)
-    }
-
     pub fn find_by_tenant(pool: &Pool, id: Uuid) -> Result<Vec<Self>, TenetError> {
         let mut connection = database::connection(pool)?;
-        let roles = roles::table.filter(roles::db_tenant_id.eq(id)).load(&mut connection)?;
+        let roles = roles::table
+            .filter(roles::db_tenant_id.eq(id))
+            .load(&mut connection)?;
         Ok(roles)
     }
 
-    pub fn find_by_user(pool: &Pool, tenant_id: Uuid, user_id: Uuid) -> Result<Vec<Self>, TenetError> {
+    pub fn find_by_user(
+        pool: &Pool,
+        tenant_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Vec<Self>, TenetError> {
         let mut connection = database::connection(pool)?;
         let roles = roles::table
             .filter(roles::db_tenant_id.eq(tenant_id))
@@ -101,7 +93,12 @@ impl DbRole {
 
     /// Updates a record of the given tenant. The record cannot be moved to another tenant.
     #[allow(dead_code)] // no public update API yet, see issue #23
-    pub fn update(pool: &Pool, tenant_id: Uuid, id: Uuid, mut role: DbRoleMessage) -> Result<Self, TenetError> {
+    pub fn update(
+        pool: &Pool,
+        tenant_id: Uuid,
+        id: Uuid,
+        mut role: DbRoleMessage,
+    ) -> Result<Self, TenetError> {
         let mut connection = database::connection(pool)?;
         role.db_tenant_id = Some(tenant_id);
 
@@ -121,9 +118,9 @@ impl DbRole {
         let affected = diesel::delete(
             roles::table
                 .filter(roles::id.eq(id))
-                .filter(roles::db_tenant_id.eq(tenant_id))
-            )
-            .execute(&mut connection)?;
+                .filter(roles::db_tenant_id.eq(tenant_id)),
+        )
+        .execute(&mut connection)?;
         require_affected(affected)
     }
 }

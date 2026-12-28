@@ -1,21 +1,15 @@
-use chrono::{NaiveDateTime, Utc};
-use uuid::Uuid;
-use diesel::{
-    self,
-    Queryable,
-    Insertable,
-};
-use diesel::prelude::*;
 use argon2::Config;
+use chrono::{NaiveDateTime, Utc};
+use diesel::prelude::*;
+use diesel::{self, Insertable, Queryable};
 use rand::RngExt;
+use uuid::Uuid;
 
-use super::{database, require_affected};
 use super::database::Pool;
 use super::dbtenant::DbTenant;
+use super::{database, require_affected};
 use crate::TenetError;
 use crate::schema::users;
-
-
 
 pub struct DbUserMessage {
     pub email: String,
@@ -23,10 +17,8 @@ pub struct DbUserMessage {
     pub password: String,
     pub encryption_mode: String,
     pub full_name: String,
-    pub db_tenant_id: Option<uuid::Uuid>
+    pub db_tenant_id: Option<uuid::Uuid>,
 }
-
-
 
 // Deliberately neither `Debug` nor `Serialize`: `password` holds the hash.
 #[derive(Identifiable, Associations, PartialEq, Queryable, Insertable)]
@@ -41,9 +33,8 @@ pub struct DbUser {
     pub full_name: String,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub db_tenant_id: Option<uuid::Uuid>
+    pub db_tenant_id: Option<uuid::Uuid>,
 }
-
 
 impl From<DbUserMessage> for DbUser {
     fn from(user: DbUserMessage) -> Self {
@@ -56,7 +47,7 @@ impl From<DbUserMessage> for DbUser {
             full_name: user.full_name,
             created_at: Utc::now().naive_utc(),
             updated_at: None,
-            db_tenant_id: user.db_tenant_id
+            db_tenant_id: user.db_tenant_id,
         }
     }
 }
@@ -64,7 +55,9 @@ impl From<DbUserMessage> for DbUser {
 impl DbUser {
     pub fn find_by_tenant(pool: &Pool, tenant_id: Uuid) -> Result<Vec<Self>, TenetError> {
         let mut connection = database::connection(pool)?;
-        let users = users::table.filter(users::db_tenant_id.eq(tenant_id)).load(&mut connection)?;
+        let users = users::table
+            .filter(users::db_tenant_id.eq(tenant_id))
+            .load(&mut connection)?;
         Ok(users)
     }
 
@@ -85,7 +78,11 @@ impl DbUser {
         Ok(user)
     }
 
-    pub fn find_by_tenant_and_email(pool: &Pool, tenant_id: uuid::Uuid, email: String) -> Result<Self, TenetError> {
+    pub fn find_by_tenant_and_email(
+        pool: &Pool,
+        tenant_id: uuid::Uuid,
+        email: String,
+    ) -> Result<Self, TenetError> {
         let mut connection = database::connection(pool)?;
         let user = users::table
             .filter(users::db_tenant_id.eq(tenant_id))
@@ -128,9 +125,9 @@ impl DbUser {
         let affected = diesel::delete(
             users::table
                 .filter(users::id.eq(id))
-                .filter(users::db_tenant_id.eq(tenant_id))
-            )
-            .execute(&mut connection)?;
+                .filter(users::db_tenant_id.eq(tenant_id)),
+        )
+        .execute(&mut connection)?;
         require_affected(affected)
     }
 
@@ -138,7 +135,7 @@ impl DbUser {
         let salt: [u8; 32] = rand::rng().random();
         // Alternative would be the low_memory variant. Can be time consuming.
         // See https://github.com/sru-systems/rust-argon2/issues/52
-        let config = Config::original(); 
+        let config = Config::original();
 
         self.password = argon2::hash_encoded(self.password.as_bytes(), &salt, &config)?;
 

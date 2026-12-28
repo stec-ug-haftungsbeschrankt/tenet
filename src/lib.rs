@@ -1,5 +1,5 @@
 //! # Tenet
-//! 
+//!
 //! `tenet` is a library for managing tenants, applications, and users for SaaS applications.
 //!
 //! ## Main Features
@@ -25,12 +25,6 @@
 //! let created_user = tenant.add_user(&user).unwrap();
 //! ```
 
-extern crate thiserror;
-extern crate diesel;
-#[macro_use] extern crate diesel_migrations;
-extern crate serde_derive;
-extern crate log;
-
 mod application;
 pub mod application_type;
 pub mod encryption_modes;
@@ -42,11 +36,15 @@ pub mod storage_type;
 mod tenant;
 mod user;
 
-mod schema;
 mod postgresql;
+mod schema;
 
 use log::info;
-use postgresql::{database::Pool, dbtenant::{DbTenant, DbTenantMessage}, dbuser::DbUser};
+use postgresql::{
+    database::Pool,
+    dbtenant::{DbTenant, DbTenantMessage},
+    dbuser::DbUser,
+};
 use uuid::Uuid;
 
 pub use application::*;
@@ -82,9 +80,8 @@ pub static DEFAULT_DATABASE_URL: &str = "postgres://postgres:@localhost/stec_ten
 /// ```
 #[derive(Debug, Clone)]
 pub struct Tenet {
-    pool: Pool
+    pool: Pool,
 }
-
 
 impl Tenet {
     /// Creates a new Tenet instance with the specified database connection.
@@ -245,11 +242,13 @@ impl Tenet {
     /// # Errors
     ///
     /// Returns a `TenetError` if the update fails.
-    pub fn set_tenant_title(&self, tenant_id: uuid::Uuid, title: String) -> Result<Tenant, TenetError> {
-        let tenant_message = DbTenantMessage {
-            title
-        };
-        
+    pub fn set_tenant_title(
+        &self,
+        tenant_id: uuid::Uuid,
+        title: String,
+    ) -> Result<Tenant, TenetError> {
+        let tenant_message = DbTenantMessage { title };
+
         let updated_tenant = DbTenant::update(&self.pool, tenant_id, tenant_message)?;
 
         Ok(Tenant::from_db(&updated_tenant, self.pool.clone()))
@@ -278,9 +277,7 @@ impl Tenet {
     /// let tenant = tenet.create_tenant("My Company".to_string()).unwrap();
     /// ```
     pub fn create_tenant(&self, title: String) -> Result<Tenant, TenetError> {
-        let tenant_message = DbTenantMessage {
-            title
-        };
+        let tenant_message = DbTenantMessage { title };
         let created_tenant = DbTenant::create(&self.pool, tenant_message)?;
 
         Ok(Tenant::from_db(&created_tenant, self.pool.clone()))
@@ -305,7 +302,6 @@ impl Tenet {
     }
 }
 
-
 #[cfg(test)]
 mod security_tests;
 
@@ -314,14 +310,16 @@ mod migration_tests;
 
 #[cfg(test)]
 mod tests {
+    use crate::{application_type::ApplicationType, role_type::RoleType, user::NewUser};
     use testcontainers_modules::postgres::Postgres;
     use testcontainers_modules::testcontainers::runners::SyncRunner;
-    use crate::{application_type::ApplicationType, encryption_modes::EncryptionModes, role_type::RoleType, user::NewUser};
 
     use super::*;
 
     pub(crate) fn test_harness(test_code: impl Fn(String)) {
-        let node = Postgres::default().start().expect("Unable to start container");
+        let node = Postgres::default()
+            .start()
+            .expect("Unable to start container");
 
         let host = node.get_host().unwrap();
         let port = node.get_host_port_ipv4(5432).unwrap();
@@ -332,7 +330,7 @@ mod tests {
         node.stop().expect("Failed to stop postgres container");
         //node.rm();
     }
-    
+
     /// Regression test for https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/7
     ///
     /// Previously, `Tenet::new()` stored its connection string and connection pool in
@@ -344,15 +342,25 @@ mod tests {
     /// valid, still-running connection string.
     #[test]
     fn multiple_tenet_instances_use_independent_pools_test() {
-        let node_a = Postgres::default().start().expect("Unable to start container A");
+        let node_a = Postgres::default()
+            .start()
+            .expect("Unable to start container A");
         let host_a = node_a.get_host().unwrap();
         let port_a = node_a.get_host_port_ipv4(5432).unwrap();
-        let connection_string_a = format!("postgres://postgres:postgres@{}:{}/postgres", host_a, port_a);
+        let connection_string_a = format!(
+            "postgres://postgres:postgres@{}:{}/postgres",
+            host_a, port_a
+        );
 
-        let node_b = Postgres::default().start().expect("Unable to start container B");
+        let node_b = Postgres::default()
+            .start()
+            .expect("Unable to start container B");
         let host_b = node_b.get_host().unwrap();
         let port_b = node_b.get_host_port_ipv4(5432).unwrap();
-        let connection_string_b = format!("postgres://postgres:postgres@{}:{}/postgres", host_b, port_b);
+        let connection_string_b = format!(
+            "postgres://postgres:postgres@{}:{}/postgres",
+            host_b, port_b
+        );
 
         // Create the first Tenet instance and a tenant in its database.
         let tenet_a = Tenet::new(connection_string_a);
@@ -394,14 +402,19 @@ mod tests {
                 .collect();
 
             for handle in handles {
-                handle.join().expect("thread panicked").expect("Tenet::try_new failed");
+                handle
+                    .join()
+                    .expect("thread panicked")
+                    .expect("Tenet::try_new failed");
             }
         });
     }
 
     #[test]
     fn try_new_returns_error_for_unreachable_database_test() {
-        let result = Tenet::try_new("postgres://postgres:secret@127.0.0.1:1/postgres?connect_timeout=1".to_string());
+        let result = Tenet::try_new(
+            "postgres://postgres:secret@127.0.0.1:1/postgres?connect_timeout=1".to_string(),
+        );
         assert!(result.is_err());
     }
 
@@ -446,7 +459,14 @@ mod tests {
 
             let tenant = tenet.create_tenant("TenantTitle".to_string()).unwrap();
 
-            let user = NewUser { email_verified: true, ..NewUser::new("someone@something.de".to_string(), "Danny Crane".to_string(), "password".to_string()) };
+            let user = NewUser {
+                email_verified: true,
+                ..NewUser::new(
+                    "someone@something.de".to_string(),
+                    "Danny Crane".to_string(),
+                    "password".to_string(),
+                )
+            };
 
             let created_user = tenant.add_user(&user).unwrap();
 
@@ -458,7 +478,7 @@ mod tests {
             assert_eq!(Some(tenant.id), created_user.db_tenant_id);
 
             let get_user = tenant.get_user_by_id(created_user.id).unwrap();
-            
+
             assert_eq!(created_user.id, get_user.id);
         });
     }
@@ -467,7 +487,7 @@ mod tests {
     fn create_application() {
         test_harness(|connection_string| {
             let tenet = Tenet::new(connection_string);
-        
+
             let tenant = tenet.create_tenant("TenantTitle".to_string()).unwrap();
 
             let storage = Storage::new_json_file("some_path", tenant.id);
@@ -476,11 +496,16 @@ mod tests {
             let application = Application::new(ApplicationType::Shop, storage.id, tenant.id);
             let created_application = tenant.add_application(&application).unwrap();
 
-            assert_eq!(application.application_type, created_application.application_type);
+            assert_eq!(
+                application.application_type,
+                created_application.application_type
+            );
             assert_eq!(application.storage_id, created_application.storage_id);
             assert_eq!(application.db_tenant_id, created_application.db_tenant_id);
 
-            let get_application = tenant.get_application_by_id(created_application.id).unwrap();
+            let get_application = tenant
+                .get_application_by_id(created_application.id)
+                .unwrap();
 
             assert_eq!(created_application.id, get_application.id);
         });
@@ -489,7 +514,7 @@ mod tests {
     #[test]
     fn create_role() {
         test_harness(|connection_string| {
-            let tenet = Tenet::new(connection_string); 
+            let tenet = Tenet::new(connection_string);
             let tenant = tenet.create_tenant("TenantTitle".to_string()).unwrap();
 
             let storage = Storage::new_json_file("some_path", tenant.id);
@@ -498,10 +523,22 @@ mod tests {
             let application = Application::new(ApplicationType::Shop, storage.id, tenant.id);
             let created_application = tenant.add_application(&application).unwrap();
 
-            let user = NewUser { email_verified: true, ..NewUser::new("someone@something.de".to_string(), "Danny Crane".to_string(), "password".to_string()) };
+            let user = NewUser {
+                email_verified: true,
+                ..NewUser::new(
+                    "someone@something.de".to_string(),
+                    "Danny Crane".to_string(),
+                    "password".to_string(),
+                )
+            };
             let created_user = tenant.add_user(&user).unwrap();
 
-            let role = Role::new(RoleType::Administrator, created_user.id, created_application.id, tenant.id);
+            let role = Role::new(
+                RoleType::Administrator,
+                created_user.id,
+                created_application.id,
+                tenant.id,
+            );
             let created_role = tenant.add_role(&role).unwrap();
 
             assert_eq!(role.role_type, created_role.role_type);
@@ -527,7 +564,9 @@ mod tests {
 
             // Update the tenant title
             let new_title = "Updated Title".to_string();
-            let updated_tenant = tenet.set_tenant_title(tenant.id, new_title.clone()).unwrap();
+            let updated_tenant = tenet
+                .set_tenant_title(tenant.id, new_title.clone())
+                .unwrap();
 
             // Verify title was updated
             assert_eq!(new_title, updated_tenant.title);
@@ -574,8 +613,15 @@ mod tests {
 
             // Create a user for the tenant
             let email = "test.user@example.com".to_string();
-            let user = NewUser { email_verified: true, ..NewUser::new(email.clone(), "Test User".to_string(), "password123".to_string()) };
-            let created_user = tenant.add_user(&user).unwrap();
+            let user = NewUser {
+                email_verified: true,
+                ..NewUser::new(
+                    email.clone(),
+                    "Test User".to_string(),
+                    "password123".to_string(),
+                )
+            };
+            let _created_user = tenant.add_user(&user).unwrap();
 
             // Fetch tenant by username
             let tenant_by_username = tenet.get_tenant_by_username(email).unwrap();
@@ -590,19 +636,34 @@ mod tests {
     fn user_password_verification_test() {
         test_harness(|connection_string| {
             let tenet = Tenet::new(connection_string);
-            let tenant = tenet.create_tenant("Password Test Tenant".to_string()).unwrap();
+            let tenant = tenet
+                .create_tenant("Password Test Tenant".to_string())
+                .unwrap();
 
             // Create a user with a known password
             let password = "secure_password123".to_string();
-            let user = NewUser { email_verified: true, ..NewUser::new("password.test@example.com".to_string(), "Password Tester".to_string(), password.clone()) };
+            let user = NewUser {
+                email_verified: true,
+                ..NewUser::new(
+                    "password.test@example.com".to_string(),
+                    "Password Tester".to_string(),
+                    password.clone(),
+                )
+            };
             let created_user = tenant.add_user(&user).unwrap();
 
             // Verify correct password works
-            let authenticated = tenant.authenticate_user(user.email.clone(), password.clone()).unwrap();
+            let authenticated = tenant
+                .authenticate_user(user.email.clone(), password.clone())
+                .unwrap();
             assert_eq!(created_user.id, authenticated.id);
 
             // Verify incorrect password fails
-            assert!(tenant.authenticate_user(user.email.clone(), "wrong_password".to_string()).is_none());
+            assert!(
+                tenant
+                    .authenticate_user(user.email.clone(), "wrong_password".to_string())
+                    .is_none()
+            );
         });
     }
 
@@ -620,7 +681,14 @@ mod tests {
             let application = tenant.add_application(&application).unwrap();
 
             // Create a user
-            let user = NewUser { email_verified: true, ..NewUser::new("role.test@example.com".to_string(), "Role Tester".to_string(), "password".to_string()) };
+            let user = NewUser {
+                email_verified: true,
+                ..NewUser::new(
+                    "role.test@example.com".to_string(),
+                    "Role Tester".to_string(),
+                    "password".to_string(),
+                )
+            };
             let user = tenant.add_user(&user).unwrap();
 
             // Initially user should have no roles
@@ -629,7 +697,7 @@ mod tests {
 
             // Assign user an Administrator role
             let admin_role = Role::new(RoleType::Administrator, user.id, application.id, tenant.id);
-            let admin_role = tenant.add_role(&admin_role).unwrap();
+            let _admin_role = tenant.add_role(&admin_role).unwrap();
 
             // User should now have one role
             let roles_after_admin = tenant.get_roles_for_user(user.id).unwrap();
@@ -638,7 +706,7 @@ mod tests {
 
             // Assign user a User role for the same application
             let user_role = Role::new(RoleType::User, user.id, application.id, tenant.id);
-            let user_role = tenant.add_role(&user_role).unwrap();
+            let _user_role = tenant.add_role(&user_role).unwrap();
 
             // User should now have two roles
             let roles_after_user = tenant.get_roles_for_user(user.id).unwrap();
