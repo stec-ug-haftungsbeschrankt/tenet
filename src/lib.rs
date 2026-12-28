@@ -34,6 +34,7 @@ mod builder;
 mod encryption;
 pub mod encryption_modes;
 mod error;
+mod mfa;
 mod page;
 mod role;
 pub mod role_type;
@@ -60,6 +61,7 @@ pub use application::*;
 pub use builder::TenetBuilder;
 pub use encryption::EncryptionKey;
 pub use error::*;
+pub use mfa::{Authentication, TotpEnrollment};
 pub use page::Page;
 pub use role::*;
 /// The TLS library used, for [`TenetBuilder::tls_config`].
@@ -353,6 +355,9 @@ mod account_tests;
 
 #[cfg(test)]
 mod builder_tests;
+
+#[cfg(test)]
+mod mfa_tests;
 
 #[cfg(test)]
 mod isolation_tests;
@@ -745,6 +750,7 @@ mod tests {
                     .authenticate_user(email.clone(), password.to_string())
                     .await
                     .unwrap()
+                    .into_user()
                     .is_some()
             };
             assert!(login(&a, "password-a").await && login(&b, "password-b").await);
@@ -850,6 +856,7 @@ mod tests {
                 .authenticate_user(user.email.clone(), password.clone())
                 .await
                 .unwrap()
+                .into_user()
                 .unwrap();
             assert_eq!(created_user.id, authenticated.id);
 
@@ -859,6 +866,7 @@ mod tests {
                     .authenticate_user(user.email.clone(), "wrong_password".to_string())
                     .await
                     .unwrap()
+                    .into_user()
                     .is_none()
             );
         })
@@ -1204,7 +1212,7 @@ mod tests {
             let login = tenant
                 .authenticate_user("A@X.DE".to_string(), "password".to_string())
                 .await;
-            assert!(login.unwrap().is_some());
+            assert!(login.unwrap().into_user().is_some());
         })
         .await;
     }

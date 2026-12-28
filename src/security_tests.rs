@@ -412,6 +412,7 @@ async fn outputs_contain_no_password_or_hash_test() {
             .authenticate_user("x@example.com".to_string(), PASSWORD.to_string())
             .await
             .unwrap()
+            .into_user()
             .unwrap();
 
         for output in [
@@ -447,6 +448,7 @@ async fn set_user_verified_verifies_user_test() {
                 .authenticate_user(a.user.email.clone(), PASSWORD.to_string())
                 .await
                 .unwrap()
+                .into_user()
                 .is_some()
         );
     })
@@ -491,7 +493,7 @@ async fn old_password_hashes_are_upgraded_on_login_test() {
         let wrong = tenant
             .authenticate_user(email.clone(), "wrong".to_string())
             .await;
-        assert!(wrong.unwrap().is_none());
+        assert!(wrong.unwrap().into_user().is_none());
         assert_eq!(old, stored().await);
 
         let login = async || {
@@ -499,13 +501,13 @@ async fn old_password_hashes_are_upgraded_on_login_test() {
                 .authenticate_user(email.clone(), PASSWORD.to_string())
                 .await
         };
-        assert!(login().await.unwrap().is_some());
+        assert!(login().await.unwrap().into_user().is_some());
         assert!(
             stored()
                 .await
                 .starts_with("$argon2id$v=19$m=19456,t=2,p=1$")
         );
-        assert!(login().await.unwrap().is_some());
+        assert!(login().await.unwrap().into_user().is_some());
     })
     .await;
 }
@@ -526,7 +528,7 @@ async fn authentication_of_unknown_user_takes_comparable_time_test() {
                 let user = tenant
                     .authenticate_user(email.to_string(), "wrong".to_string())
                     .await;
-                assert!(user.unwrap().is_none());
+                assert!(user.unwrap().into_user().is_none());
                 times.push(start.elapsed());
             }
             times.into_iter().min().unwrap()

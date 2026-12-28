@@ -115,6 +115,7 @@ async fn reads_are_limited_to_the_own_tenant_test() {
                     .authenticate_user(other.user.email.clone(), "password".to_string())
                     .await
                     .unwrap()
+                    .into_user()
                     .is_none()
             );
         }

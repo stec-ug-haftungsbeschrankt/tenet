@@ -12,6 +12,7 @@ use crate::schema::user_tokens;
 pub enum Purpose {
     VerifyEmail,
     ResetPassword,
+    SecondFactor,
 }
 
 impl Purpose {
@@ -19,6 +20,7 @@ impl Purpose {
         match self {
             Purpose::VerifyEmail => "verify_email",
             Purpose::ResetPassword => "reset_password",
+            Purpose::SecondFactor => "second_factor",
         }
     }
 }
@@ -87,6 +89,25 @@ pub async fn consume(
     .returning(user_tokens::user_id)
     .get_result(&mut *connection)
     .await?;
+    Ok(user_id)
+}
+
+/// The user of a valid token, which stays usable.
+pub async fn find(
+    pool: &Pool,
+    tenant_id: Uuid,
+    purpose: Purpose,
+    token_hash: &[u8],
+) -> Result<Uuid, TenetError> {
+    let mut connection = database::connection(pool).await?;
+    let user_id = user_tokens::table
+        .filter(user_tokens::token_hash.eq(token_hash))
+        .filter(user_tokens::db_tenant_id.eq(tenant_id))
+        .filter(user_tokens::purpose.eq(purpose.name()))
+        .filter(user_tokens::expires_at.gt(Utc::now().naive_utc()))
+        .select(user_tokens::user_id)
+        .first(&mut *connection)
+        .await?;
     Ok(user_id)
 }
 

@@ -31,6 +31,7 @@ async fn user_can_be_updated_within_its_tenant_only_test() {
                 .authenticate_user(email.to_string(), password.to_string())
                 .await
                 .unwrap()
+                .into_user()
                 .is_some()
         };
 

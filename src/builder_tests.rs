@@ -53,7 +53,7 @@ async fn a_small_pool_serves_many_concurrent_calls_test() {
             });
         }
         while let Some(result) = tasks.join_next().await {
-            assert!(result.unwrap().unwrap().is_some());
+            assert!(result.unwrap().unwrap().into_user().is_some());
         }
     })
     .await;

@@ -1,7 +1,7 @@
 use chrono::{NaiveDateTime, Utc};
 
 use crate::{
-    Application, EncryptionKey, LockoutPolicy, Page, Role, Storage,
+    Application, Authentication, EncryptionKey, LockoutPolicy, Page, Role, Storage,
     error::TenetError,
     postgresql::database::Pool,
     postgresql::{
@@ -151,9 +151,9 @@ impl Tenant {
         DbUser::set_verified(self.pool()?, self.id, user_id).await
     }
 
-    /// Returns the user if the password matches, without its password hash, and
-    /// `None` for a wrong password as well as for an unknown user. Both take
-    /// about the same time.
+    /// Checks a password. A wrong password and an unknown user are both
+    /// [`Authentication::Rejected`], after about the same time. A user with a
+    /// second factor is not logged in yet, see [`Authentication`].
     ///
     /// Repeated failures lock the account, see [`LockoutPolicy`]; a locked or
     /// disabled account yields `None`. Also rate-limit per source address.
@@ -166,11 +166,11 @@ impl Tenant {
         &self,
         username: String,
         password: String,
-    ) -> Result<Option<User>, TenetError> {
+    ) -> Result<Authentication, TenetError> {
         let pool = self.pool()?;
         // Cannot be anyone's password; do not spend time hashing it.
         if password.len() > validation::MAX_PASSWORD_LENGTH {
-            return Ok(None);
+            return Ok(Authentication::Rejected);
         }
         let user = match DbUser::find_by_tenant_and_email(pool, self.id, username).await {
             Ok(user) => user,
@@ -178,13 +178,13 @@ impl Tenant {
                 // Do the same work as for a known user, so the response time
                 // does not reveal which accounts exist.
                 DbUser::spend_verification_time(&password).await?;
-                return Ok(None);
+                return Ok(Authentication::Rejected);
             }
             Err(error) => return Err(error),
         };
 
         if !self.check_password(&user, &password).await? {
-            return Ok(None);
+            return Ok(Authentication::Rejected);
         }
         // The login succeeded, so a failed upgrade must not reject it.
         if user.needs_rehash()
@@ -192,7 +192,13 @@ impl Tenant {
         {
             log::warn!("Could not upgrade password hash: {error}");
         }
-        User::try_from(&user).map(Some)
+        if self.has_totp(user.id).await? {
+            return Ok(Authentication::SecondFactorRequired {
+                user_id: user.id,
+                challenge: self.second_factor_challenge(user.id).await?,
+            });
+        }
+        User::try_from(&user).map(Authentication::Authenticated)
     }
 
     /// Verifies the password and keeps count of failures. `false` for locked
@@ -202,17 +208,26 @@ impl Tenant {
         if user.disabled || user.is_locked() {
             return Ok(false);
         }
-        let Some(policy) = self.lockout else {
-            return Ok(verified);
-        };
         if !verified {
-            let max = i32::try_from(policy.max_attempts).unwrap_or(i32::MAX);
-            let until = token::expiry(policy.duration)?;
-            DbUser::record_failure(self.pool()?, user.id, max, until).await?;
-        } else if user.failed_logins > 0 || user.locked_until.is_some() {
+            self.record_failure(user).await?;
+        } else if (user.failed_logins > 0 || user.locked_until.is_some())
+            // With a second factor only that resets the count: otherwise
+            // knowing the password would allow unlimited guesses of codes.
+            && !self.has_totp(user.id).await?
+        {
             DbUser::clear_failures(self.pool()?, self.id, user.id).await?;
         }
         Ok(verified)
+    }
+
+    /// Counts a failed attempt towards the lockout.
+    pub(crate) async fn record_failure(&self, user: &DbUser) -> Result<(), TenetError> {
+        if let Some(policy) = self.lockout {
+            let max = i32::try_from(policy.max_attempts).unwrap_or(i32::MAX);
+            let until = token::expiry(policy.duration)?;
+            DbUser::record_failure(self.pool()?, user.id, max, until).await?;
+        }
+        Ok(())
     }
 
     /// Changes the password of a user who knows the current one.
