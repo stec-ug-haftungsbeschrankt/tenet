@@ -666,6 +666,7 @@ mod tests {
             // Verify correct password works
             let authenticated = tenant
                 .authenticate_user(user.email.clone(), password.clone())
+                .unwrap()
                 .unwrap();
             assert_eq!(created_user.id, authenticated.id);
 
@@ -673,6 +674,7 @@ mod tests {
             assert!(
                 tenant
                     .authenticate_user(user.email.clone(), "wrong_password".to_string())
+                    .unwrap()
                     .is_none()
             );
         });

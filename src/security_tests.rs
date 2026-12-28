@@ -359,6 +359,7 @@ fn outputs_contain_no_password_or_hash_test() {
         let listed = tenant.get_users().unwrap();
         let authenticated = tenant
             .authenticate_user("x@example.com".to_string(), PASSWORD.to_string())
+            .unwrap()
             .unwrap();
 
         for output in [
@@ -391,6 +392,7 @@ fn set_user_verified_verifies_user_test() {
         assert!(
             a.tenant
                 .authenticate_user(a.user.email.clone(), PASSWORD.to_string())
+                .unwrap()
                 .is_some()
         );
     });
@@ -421,12 +423,39 @@ fn old_password_hashes_are_upgraded_on_login_test() {
             .unwrap();
 
         let wrong = tenant.authenticate_user(email.clone(), "wrong".to_string());
-        assert!(wrong.is_none());
+        assert!(wrong.unwrap().is_none());
         assert_eq!(old, stored());
 
         let login = || tenant.authenticate_user(email.clone(), PASSWORD.to_string());
-        assert!(login().is_some());
+        assert!(login().unwrap().is_some());
         assert!(stored().starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
-        assert!(login().is_some());
+        assert!(login().unwrap().is_some());
+    });
+}
+
+#[test]
+fn authentication_of_unknown_user_takes_comparable_time_test() {
+    test_harness(|url| {
+        let tenet = Tenet::new(url);
+        let tenant = tenet.create_tenant("a".to_string()).unwrap();
+        tenant
+            .add_user(&NewUser::new("x@example.com", "X", PASSWORD))
+            .unwrap();
+        let fastest = |email: &str| {
+            (0..3)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    let user = tenant.authenticate_user(email.to_string(), "wrong".to_string());
+                    assert!(user.unwrap().is_none());
+                    start.elapsed()
+                })
+                .min()
+                .unwrap()
+        };
+
+        let known = fastest("x@example.com");
+        let unknown = fastest("nobody@example.com");
+        assert!(unknown > known / 3, "known {known:?}, unknown {unknown:?}");
+        assert!(known > unknown / 3, "known {known:?}, unknown {unknown:?}");
     });
 }

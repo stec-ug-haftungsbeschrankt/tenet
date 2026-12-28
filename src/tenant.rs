@@ -115,21 +115,44 @@ impl Tenant {
         DbUser::set_verified(self.pool()?, self.id, user_id)
     }
 
-    /// Returns the user if the password matches, without its password hash.
-    pub fn authenticate_user(&self, username: String, password: String) -> Option<User> {
-        if let Ok(user) = DbUser::find_by_tenant_and_email(self.pool().ok()?, self.id, username)
-            && let Ok(verified) = user.verify_password(&password)
-            && verified
-        {
-            // The login succeeded, so a failed upgrade must not reject it.
-            if user.needs_rehash()
-                && let Err(error) = user.rehash(self.pool().ok()?, &password)
-            {
-                log::warn!("Could not upgrade password hash: {error}");
+    /// Returns the user if the password matches, without its password hash, and
+    /// `None` for a wrong password as well as for an unknown user. Both take
+    /// about the same time.
+    ///
+    /// Attempts are not limited: the caller has to rate-limit this call, for
+    /// example per account and per source address.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TenetError` if the credentials could not be checked, for
+    /// example because the database is unreachable.
+    pub fn authenticate_user(
+        &self,
+        username: String,
+        password: String,
+    ) -> Result<Option<User>, TenetError> {
+        let pool = self.pool()?;
+        let user = match DbUser::find_by_tenant_and_email(pool, self.id, username) {
+            Ok(user) => user,
+            Err(TenetError::NotFoundError) => {
+                // Do the same work as for a known user, so the response time
+                // does not reveal which accounts exist.
+                DbUser::spend_verification_time(&password)?;
+                return Ok(None);
             }
-            return User::try_from(&user).ok();
+            Err(error) => return Err(error),
+        };
+
+        if !user.verify_password(&password)? {
+            return Ok(None);
         }
-        None
+        // The login succeeded, so a failed upgrade must not reject it.
+        if user.needs_rehash()
+            && let Err(error) = user.rehash(pool, &password)
+        {
+            log::warn!("Could not upgrade password hash: {error}");
+        }
+        User::try_from(&user).map(Some)
     }
 
     /* Applications */

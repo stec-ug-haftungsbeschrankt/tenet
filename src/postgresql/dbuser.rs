@@ -163,6 +163,12 @@ impl DbUser {
         Ok(())
     }
 
+    /// Costs about as much as [`DbUser::verify_password`], without a user.
+    pub fn spend_verification_time(password: &str) -> Result<(), TenetError> {
+        std::hint::black_box(hash(password)?);
+        Ok(())
+    }
+
     pub fn verify_password(&self, password: &str) -> Result<bool, TenetError> {
         Ok(argon2::verify_encoded(&self.password, password.as_bytes())?)
     }
