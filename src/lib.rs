@@ -7,7 +7,7 @@
 //! * Multi-tenant architecture for SaaS applications
 //! * User management with secure password storage
 //! * Role management for different permission levels
-//! * Application configuration with various storage options
+//! * A registry of applications and their storage, which can also be provisioned
 //!
 //! ## Examples
 //!
@@ -30,6 +30,7 @@
 mod accounts;
 mod application;
 pub mod application_type;
+mod backend;
 mod builder;
 mod encryption;
 pub mod encryption_modes;
@@ -60,6 +61,7 @@ use uuid::Uuid;
 
 pub use accounts::{LockoutPolicy, Session};
 pub use application::*;
+pub use backend::{DefaultStorageBackend, ProvisionFuture, StorageBackend};
 pub use builder::TenetBuilder;
 pub use encryption::EncryptionKey;
 pub use error::*;
@@ -108,6 +110,7 @@ pub struct Tenet {
     settings: postgresql::database::Settings,
     key: Option<EncryptionKey>,
     lockout: Option<LockoutPolicy>,
+    backend: std::sync::Arc<dyn StorageBackend>,
     #[cfg(feature = "webauthn")]
     webauthn: Option<std::sync::Arc<webauthn_rs::Webauthn>>,
 }
@@ -192,6 +195,10 @@ impl Tenet {
 
     fn handle(&self, tenant: &DbTenant) -> Tenant {
         let handle = Tenant::from_db(tenant, self.pool.clone(), self.key.clone(), self.lockout);
+        let handle = Tenant {
+            backend: Some(self.backend.clone()),
+            ..handle
+        };
         #[cfg(feature = "webauthn")]
         let handle = Tenant {
             webauthn: self.webauthn.clone(),
@@ -365,6 +372,9 @@ mod security_tests;
 
 #[cfg(test)]
 mod account_tests;
+
+#[cfg(test)]
+mod backend_tests;
 
 #[cfg(test)]
 mod builder_tests;

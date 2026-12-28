@@ -1,9 +1,10 @@
-use std::{sync::Arc, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use log::info;
 
 use crate::{
-    DEFAULT_DATABASE_URL, EncryptionKey, LockoutPolicy, Tenet, TenetError,
+    DEFAULT_DATABASE_URL, DefaultStorageBackend, EncryptionKey, LockoutPolicy, StorageBackend,
+    Tenet, TenetError,
     postgresql::{database, dbstorage::DbStorage},
 };
 
@@ -28,6 +29,8 @@ pub struct TenetBuilder {
     url: String,
     key: Option<EncryptionKey>,
     lockout: Option<LockoutPolicy>,
+    storage_root: Option<PathBuf>,
+    backend: Option<Arc<dyn StorageBackend>>,
     #[cfg(feature = "webauthn")]
     webauthn: Option<Arc<webauthn_rs::Webauthn>>,
     max_connections: u32,
@@ -42,6 +45,8 @@ impl TenetBuilder {
             url,
             key: None,
             lockout: Some(LockoutPolicy::default()),
+            storage_root: None,
+            backend: None,
             #[cfg(feature = "webauthn")]
             webauthn: None,
             max_connections: 10,
@@ -79,6 +84,18 @@ impl TenetBuilder {
     #[cfg(feature = "webauthn")]
     pub fn webauthn(mut self, webauthn: Arc<webauthn_rs::Webauthn>) -> Self {
         self.webauthn = Some(webauthn);
+        self
+    }
+
+    /// The directory below which file storages are provisioned. It must exist.
+    pub fn storage_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.storage_root = Some(root.into());
+        self
+    }
+
+    /// Replaces the [`DefaultStorageBackend`]; `storage_root` is then unused.
+    pub fn storage_backend(mut self, backend: Arc<dyn StorageBackend>) -> Self {
+        self.backend = Some(backend);
         self
     }
 
@@ -128,6 +145,12 @@ impl TenetBuilder {
             "Tenet connection string: {}",
             database::redact_connection_string(&url)
         );
+        let backend = self.backend.unwrap_or_else(|| {
+            Arc::new(DefaultStorageBackend::new(
+                self.storage_root,
+                self.tls.clone(),
+            ))
+        });
         let settings = database::Settings { url, tls: self.tls };
 
         // Also establishes that the database can be reached at all: the pool
@@ -154,6 +177,7 @@ impl TenetBuilder {
             settings,
             key: self.key,
             lockout: self.lockout,
+            backend,
             #[cfg(feature = "webauthn")]
             webauthn: self.webauthn,
         })

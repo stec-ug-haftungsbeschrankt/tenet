@@ -46,7 +46,7 @@ fn system_tls() -> Result<rustls::ClientConfig, rustls::Error> {
 }
 
 /// The message of an error and of everything that caused it.
-fn describe(error: &dyn std::error::Error) -> String {
+pub fn describe(error: &dyn std::error::Error) -> String {
     let mut message = error.to_string();
     let mut source = error.source();
     while let Some(cause) = source {
@@ -54,6 +54,30 @@ fn describe(error: &dyn std::error::Error) -> String {
         source = cause.source();
     }
     message
+}
+
+/// Opens a bare connection with the library's TLS rules.
+pub async fn open(
+    config: &tokio_postgres::Config,
+    tls: Option<&rustls::ClientConfig>,
+) -> Result<tokio_postgres::Client, tokio_postgres::Error> {
+    let tls = match tls {
+        Some(config) => config.clone(),
+        // Without any certificate store no server can be verified; TLS then
+        // fails at the handshake.
+        None => system_tls().unwrap_or_else(|_| {
+            rustls::ClientConfig::builder_with_provider(Arc::new(
+                rustls::crypto::aws_lc_rs::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .expect("the provider supports the default versions")
+            .with_root_certificates(rustls::RootCertStore::empty())
+            .with_no_client_auth()
+        }),
+    };
+    let (client, connection) = config.connect(MakeRustlsConnect::new(tls)).await?;
+    tokio::spawn(connection);
+    Ok(client)
 }
 
 async fn establish(settings: Settings) -> ConnectionResult<AsyncPgConnection> {
