@@ -2,6 +2,7 @@ use chrono::{NaiveDateTime, Utc};
 use diesel::prelude::*;
 use diesel::result::{DatabaseErrorKind, Error};
 use diesel::{self, Insertable, Queryable};
+use diesel_async::RunQueryDsl;
 use uuid::Uuid;
 
 use super::database::Pool;
@@ -9,6 +10,7 @@ use super::dbtenant::DbTenant;
 use super::{database, require_affected};
 use crate::TenetError;
 use crate::encryption::{EncryptionKey, PREFIX};
+use crate::page::Page;
 use crate::schema::storages;
 
 #[derive(PartialEq, AsChangeset)]
@@ -78,11 +80,12 @@ impl DbStorage {
     }
 
     /// Encrypts connection strings that were stored in plain text.
-    pub fn encrypt_plaintext(pool: &Pool, key: &EncryptionKey) -> Result<(), TenetError> {
-        let mut connection = database::connection(pool)?;
+    pub async fn encrypt_plaintext(pool: &Pool, key: &EncryptionKey) -> Result<(), TenetError> {
+        let mut connection = database::connection(pool).await?;
         let plain: Vec<DbStorage> = storages::table
             .filter(storages::connection_string.not_like(format!("{PREFIX}%")))
-            .load(&mut connection)?;
+            .load(&mut *connection)
+            .await?;
         for storage in plain {
             let mut encrypted = storage.connection_string.clone();
             encrypt(&mut encrypted, Some(key), &storage.context())?;
@@ -91,34 +94,45 @@ impl DbStorage {
                 .filter(storages::id.eq(storage.id))
                 .filter(storages::connection_string.eq(&storage.connection_string))
                 .set(storages::connection_string.eq(encrypted))
-                .execute(&mut connection)?;
+                .execute(&mut *connection)
+                .await?;
         }
         Ok(())
     }
 
-    pub fn find_by_tenant(pool: &Pool, id: Uuid) -> Result<Vec<Self>, TenetError> {
-        let mut connection = database::connection(pool)?;
-        let storages = storages::table
-            .filter(storages::db_tenant_id.eq(id))
-            .load(&mut connection)?;
-        Ok(storages)
+    pub async fn find_by_tenant(
+        pool: &Pool,
+        tenant_id: Uuid,
+        page: Option<Page>,
+    ) -> Result<Vec<Self>, TenetError> {
+        let (limit, offset) = Page::bounds(page);
+        let mut connection = database::connection(pool).await?;
+        let rows = storages::table
+            .filter(storages::db_tenant_id.eq(tenant_id))
+            .order((storages::created_at, storages::id))
+            .limit(limit)
+            .offset(offset)
+            .load(&mut *connection)
+            .await?;
+        Ok(rows)
     }
 
-    pub fn find(pool: &Pool, tenant_id: uuid::Uuid, id: Uuid) -> Result<Self, TenetError> {
-        let mut connection = database::connection(pool)?;
+    pub async fn find(pool: &Pool, tenant_id: uuid::Uuid, id: Uuid) -> Result<Self, TenetError> {
+        let mut connection = database::connection(pool).await?;
         let storage = storages::table
             .filter(storages::id.eq(id))
             .filter(storages::db_tenant_id.eq(tenant_id))
-            .first(&mut connection)?;
+            .first(&mut *connection)
+            .await?;
         Ok(storage)
     }
 
-    pub fn create(
+    pub async fn create(
         pool: &Pool,
         key: Option<&EncryptionKey>,
         storage: DbStorageMessage,
     ) -> Result<Self, TenetError> {
-        let mut connection = database::connection(pool)?;
+        let mut connection = database::connection(pool).await?;
 
         let mut new_storage = DbStorage::from(storage);
         let context = new_storage.context();
@@ -126,19 +140,20 @@ impl DbStorage {
 
         let db_storage = diesel::insert_into(storages::table)
             .values(new_storage)
-            .get_result(&mut connection)?;
+            .get_result(&mut *connection)
+            .await?;
         Ok(db_storage)
     }
 
     /// Updates a record of the given tenant. The record cannot be moved to another tenant.
-    pub fn update(
+    pub async fn update(
         pool: &Pool,
         key: Option<&EncryptionKey>,
         tenant_id: Uuid,
         id: Uuid,
         mut storage: DbStorageMessage,
     ) -> Result<Self, TenetError> {
-        let mut connection = database::connection(pool)?;
+        let mut connection = database::connection(pool).await?;
         storage.db_tenant_id = tenant_id;
         encrypt(&mut storage.connection_string, key, &context(tenant_id, id))?;
 
@@ -146,21 +161,23 @@ impl DbStorage {
             .filter(storages::id.eq(id))
             .filter(storages::db_tenant_id.eq(tenant_id))
             .set(storage)
-            .get_result(&mut connection)
+            .get_result(&mut *connection)
+            .await
             .optional()?
             .ok_or(TenetError::NotFoundError)
     }
 
     /// Deletes a record of the given tenant.
-    pub fn delete(pool: &Pool, tenant_id: Uuid, id: Uuid) -> Result<(), TenetError> {
-        let mut connection = database::connection(pool)?;
+    pub async fn delete(pool: &Pool, tenant_id: Uuid, id: Uuid) -> Result<(), TenetError> {
+        let mut connection = database::connection(pool).await?;
 
         let affected = diesel::delete(
             storages::table
                 .filter(storages::id.eq(id))
                 .filter(storages::db_tenant_id.eq(tenant_id)),
         )
-        .execute(&mut connection)
+        .execute(&mut *connection)
+        .await
         .map_err(|error| match error {
             Error::DatabaseError(DatabaseErrorKind::ForeignKeyViolation, _) => TenetError::InUse,
             other => other.into(),

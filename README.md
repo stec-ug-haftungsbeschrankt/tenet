@@ -51,19 +51,39 @@ The following encryption method is used for passwords:
 
 ## Example
 
-```rust
-use stec_tenet::{NewUser, Tenet};
+```rust,no_run
+use stec_tenet::{NewUser, Tenet, TenetError};
 
-// Initialize Tenet with a database connection
-let tenet = Tenet::new("postgres://user:password@localhost/mydb".to_string());
+#[tokio::main]
+async fn main() -> Result<(), TenetError> {
+    let tenet = Tenet::try_new("postgres://user:password@localhost/mydb".to_string()).await?;
 
-// Create a new tenant
-let tenant = tenet.create_tenant("My Company".to_string()).unwrap();
+    let tenant = tenet.create_tenant("My Company".to_string()).await?;
 
-// Create a user and add it to the tenant
-let user = NewUser::new("admin@example.com", "Admin User", "secure_password");
-let created_user = tenant.add_user(&user).unwrap();
+    let user = NewUser::new("admin@example.com", "Admin User", "secure_password");
+    let created_user = tenant.add_user(&user).await?;
+    Ok(())
+}
 ```
+
+## Async, pool and TLS
+
+The API is asynchronous and needs a [Tokio](https://tokio.rs) runtime. Password
+hashing and migrations run on Tokio's blocking threads. From synchronous code,
+call it through `Runtime::block_on`.
+
+`Tenet::builder` configures the connection pool (size 10 and a 30 s wait by
+default), the encryption key, and whether migrations run on connect or later
+through `Tenet::migrate`. Listings have `_page` variants taking a `Page`.
+
+The connection uses [`diesel-async`](https://docs.rs/diesel-async) and
+`tokio-postgres`, so `libpq` is not needed and the `PG*` environment variables
+are not read. `sslmode` in the connection string may be `disable`, `prefer`
+(default) or `require`. **Whenever TLS is used, the server certificate is
+verified** against the certificates the operating system trusts, which is
+stricter than `libpq`. For a private certificate authority or a self-signed
+certificate pass your own `rustls::ClientConfig` to `TenetBuilder::tls_config`,
+or use `sslmode=disable` on a trusted network.
 
 Each `Tenet::new()` call builds its own independent database connection pool from
 the connection string it is given. Creating multiple `Tenet` instances - even
@@ -109,7 +129,7 @@ need a key:
 use stec_tenet::{EncryptionKey, Tenet};
 
 let key = EncryptionKey::from_hex(&std::env::var("TENET_KEY").unwrap()).unwrap();
-let tenet = Tenet::try_new_with_key("postgres://localhost/tenet".to_string(), key).unwrap();
+let tenet = Tenet::try_new_with_key("postgres://localhost/tenet".to_string(), key).await?;
 ```
 
 Generate a key with `openssl rand -hex 32` and keep it in a secret manager, apart

@@ -1,9 +1,17 @@
-use diesel::r2d2::ConnectionManager;
-use diesel::{PgConnection, RunQueryDsl};
+use std::{sync::Arc, time::Duration};
+
+use diesel::{ConnectionError, ConnectionResult, pg::Pg};
+use diesel_async::{
+    AsyncPgConnection,
+    async_connection_wrapper::AsyncConnectionWrapper,
+    pooled_connection::{AsyncDieselConnectionManager, ManagerConfig},
+};
+use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use log::info;
+use rustls_platform_verifier::BuilderVerifierExt;
+use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::error::TenetError;
-use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 
 /// Connection pool type backing a [`crate::Tenet`] instance.
 ///
@@ -11,14 +19,81 @@ use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 /// constructed with. This is cheap to clone (it's an `Arc` internally), so
 /// multiple `Tenet` instances pointing at different databases can coexist in
 /// the same process without interfering with one another.
-pub type Pool = r2d2::Pool<ConnectionManager<PgConnection>>;
-pub type DbConnection = r2d2::PooledConnection<ConnectionManager<PgConnection>>;
+pub type Pool = bb8::Pool<AsyncDieselConnectionManager<AsyncPgConnection>>;
+pub type DbConnection<'a> =
+    bb8::PooledConnection<'a, AsyncDieselConnectionManager<AsyncPgConnection>>;
 
 pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!();
 
 /// Key of the Postgres advisory lock that serialises migrations across
 /// connections, processes and hosts ("TENETMIG" as ASCII bytes).
 const MIGRATION_LOCK_KEY: i64 = 0x54454E45544D4947;
+
+/// What is needed to open connections to one database.
+#[derive(Clone)]
+pub struct Settings {
+    pub url: String,
+    /// TLS configuration; `None` verifies against the system's certificates.
+    pub tls: Option<Arc<rustls::ClientConfig>>,
+}
+
+fn system_tls() -> Result<rustls::ClientConfig, rustls::Error> {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    Ok(rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .with_platform_verifier()?
+        .with_no_client_auth())
+}
+
+/// The message of an error and of everything that caused it.
+fn describe(error: &dyn std::error::Error) -> String {
+    let mut message = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        message = format!("{message}: {cause}");
+        source = cause.source();
+    }
+    message
+}
+
+async fn establish(settings: Settings) -> ConnectionResult<AsyncPgConnection> {
+    let bad = |error: &dyn std::error::Error| ConnectionError::BadConnection(describe(error));
+
+    let tls = match settings.tls {
+        Some(config) => (*config).clone(),
+        None => system_tls().map_err(|e| bad(&e))?,
+    };
+    let (client, connection) = tokio_postgres::connect(&settings.url, MakeRustlsConnect::new(tls))
+        .await
+        .map_err(|e| bad(&e))?;
+    AsyncPgConnection::try_from_client_and_connection(client, connection).await
+}
+
+/// Opens a single connection, outside of any pool.
+pub async fn connect(settings: &Settings) -> Result<AsyncPgConnection, TenetError> {
+    establish(settings.clone())
+        .await
+        .map_err(|e| TenetError::DatabaseConnectionError(e.to_string()))
+}
+
+/// Builds the pool. Connections are opened when they are first needed.
+pub async fn build_pool(
+    settings: Settings,
+    max_connections: u32,
+    connection_timeout: Duration,
+) -> Result<Pool, TenetError> {
+    let url = settings.url.clone();
+    let mut config = ManagerConfig::<AsyncPgConnection>::default();
+    config.custom_setup = Box::new(move |_url| Box::pin(establish(settings.clone())));
+    let manager = AsyncDieselConnectionManager::new_with_config(url, config);
+
+    Pool::builder()
+        .max_size(max_connections)
+        .connection_timeout(connection_timeout)
+        .build(manager)
+        .await
+        .map_err(|e| TenetError::DatabaseConnectionError(describe(&e)))
+}
 
 /// Reduces a connection string to what can safely be logged: scheme, host and
 /// database. The userinfo part is masked and the query, which may carry
@@ -50,7 +125,12 @@ pub fn redact_connection_string(connection_string: &str) -> String {
 /// Runs pending migrations while holding a session-level Postgres advisory
 /// lock, so concurrent callers (threads, processes, pods) run them one after
 /// another. Whoever gets the lock second finds the work already done.
-fn run_migrations_locked(connection: &mut PgConnection) -> Result<(), TenetError> {
+fn run_migrations_locked<C>(connection: &mut C) -> Result<(), TenetError>
+where
+    C: diesel::connection::LoadConnection<Backend = Pg> + MigrationHarness<Pg>,
+{
+    use diesel::RunQueryDsl;
+
     diesel::sql_query("SELECT pg_advisory_lock($1)")
         .bind::<diesel::sql_types::BigInt, _>(MIGRATION_LOCK_KEY)
         .execute(connection)?;
@@ -69,29 +149,30 @@ fn run_migrations_locked(connection: &mut PgConnection) -> Result<(), TenetError
     result
 }
 
-/// Builds a new connection pool for the given connection string and runs
-/// any pending migrations against it.
-pub fn build_pool(connection_string: &str) -> Result<Pool, TenetError> {
-    info!("Initializing Tenet Database");
-    info!(
-        "Tenet connection string: {}",
-        redact_connection_string(connection_string)
-    );
-
-    let manager = ConnectionManager::<PgConnection>::new(connection_string);
-    let pool = Pool::new(manager)?;
-
+/// Runs pending migrations over the given connection.
+pub async fn migrate(connection: AsyncPgConnection) -> Result<(), TenetError> {
     info!("Running pending database migrations...");
-    let mut connection = pool.get()?;
-    run_migrations_locked(&mut connection)?;
+    // diesel's migration harness is synchronous.
+    let mut wrapper = AsyncConnectionWrapper::<AsyncPgConnection>::from(connection);
+    blocking(move || run_migrations_locked(&mut wrapper)).await?;
     info!("Database migrations completed");
-
-    drop(connection);
-    Ok(pool)
+    Ok(())
 }
 
-pub fn connection(pool: &Pool) -> Result<DbConnection, r2d2::Error> {
+/// Runs work that blocks or needs much CPU time away from the async runtime.
+pub async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, TenetError> + Send + 'static,
+) -> Result<T, TenetError> {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(result) => result,
+        Err(error) => std::panic::resume_unwind(error.into_panic()),
+    }
+}
+
+pub async fn connection(pool: &Pool) -> Result<DbConnection<'_>, TenetError> {
     pool.get()
+        .await
+        .map_err(|e| TenetError::DatabaseConnectionError(describe(&e)))
 }
 
 #[cfg(test)]

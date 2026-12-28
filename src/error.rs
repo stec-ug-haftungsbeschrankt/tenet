@@ -18,7 +18,7 @@ pub enum TenetError {
 
     /// Error connecting to the database
     #[error("Database connection error: {0}")]
-    DatabaseConnectionError(#[from] r2d2::Error),
+    DatabaseConnectionError(String),
 
     /// General database error
     #[error("Database error: {0}")]
