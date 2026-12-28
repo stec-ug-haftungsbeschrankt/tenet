@@ -76,6 +76,17 @@ upgraded database. `Tenet::new()` panics on failure; use `Tenet::try_new()` to
 get a `Result<Tenet, TenetError>` instead. The connection string is logged with
 its credentials redacted.
 
+## Users, tenants and roles
+
+A user account belongs to exactly one tenant. E-mail addresses are unique within
+a tenant, so the same person can have separate accounts, with separate
+passwords, in several tenants. Log in through the tenant:
+`Tenet::get_tenants_by_email` finds the candidates, `Tenant::authenticate_user`
+checks the password.
+
+A user has at most one role per application. `Tenant::has_role` checks it;
+`Administrator` includes `User`.
+
 ## Tenant isolation
 
 All reads and writes through a `Tenant` handle are limited to that tenant:

@@ -175,42 +175,22 @@ impl Tenet {
         Ok(tenants.iter().map(|t| t.id).collect())
     }
 
-    /// Finds a tenant ID for a user by their username.
+    /// Returns the tenants that have an account with this e-mail address.
     ///
-    /// # Parameters
-    ///
-    /// * `username` - The username (typically the email address) of the user.
-    ///
-    /// # Returns
-    ///
-    /// A `Result` with the tenant ID as a `Uuid` or a `TenetError`.
+    /// An address is unique within a tenant only, so one person can have an
+    /// account, each with its own password, in several tenants. Use this to
+    /// find the tenant for a login, and do not reveal the result to someone who
+    /// has not authenticated: it tells where an address is registered.
     ///
     /// # Errors
     ///
-    /// Returns a `TenetError::NotFoundError` if the user or tenant is not found.
-    pub fn get_tenant_id_by_username(&self, username: String) -> Result<uuid::Uuid, TenetError> {
-        let user = DbUser::find_by_email(&self.pool, username)?;
-        let tenant = DbTenant::find(&self.pool, user.db_tenant_id)?;
-        Ok(tenant.id)
-    }
-
-    /// Finds a tenant by a username of one of its users.
-    ///
-    /// # Parameters
-    ///
-    /// * `username` - The username (typically the email address) of the user.
-    ///
-    /// # Returns
-    ///
-    /// A `Result` with the `Tenant` object or a `TenetError`.
-    ///
-    /// # Errors
-    ///
-    /// Returns a `TenetError::NotFoundError` if the user or tenant is not found.
-    pub fn get_tenant_by_username(&self, username: String) -> Result<Tenant, TenetError> {
-        let user = DbUser::find_by_email(&self.pool, username)?;
-        let tenant = DbTenant::find(&self.pool, user.db_tenant_id)?;
-        Ok(Tenant::from_db(&tenant, self.pool.clone()))
+    /// Returns a `TenetError` if the database cannot be queried. An unknown
+    /// address yields an empty list.
+    pub fn get_tenants_by_email(&self, email: String) -> Result<Vec<Tenant>, TenetError> {
+        DbUser::find_all_by_email(&self.pool, email)?
+            .iter()
+            .map(|user| self.get_tenant_by_id(user.db_tenant_id))
+            .collect()
     }
 
     /// Finds a tenant by its ID.
@@ -616,31 +596,93 @@ mod tests {
     }
 
     #[test]
-    fn tenant_by_username_test() {
+    fn same_email_in_several_tenants_test() {
         test_harness(|connection_string| {
             let tenet = Tenet::new(connection_string);
+            let a = tenet.create_tenant("a".to_string()).unwrap();
+            let b = tenet.create_tenant("b".to_string()).unwrap();
+            let email = "x@example.com".to_string();
+            assert!(
+                tenet
+                    .get_tenants_by_email(email.clone())
+                    .unwrap()
+                    .is_empty()
+            );
 
-            // Create a tenant
-            let tenant = tenet.create_tenant("User's Tenant".to_string()).unwrap();
+            a.add_user(&NewUser::new(&email, "X", "password-a"))
+                .unwrap();
+            b.add_user(&NewUser::new(&email, "X", "password-b"))
+                .unwrap();
 
-            // Create a user for the tenant
-            let email = "test.user@example.com".to_string();
-            let user = NewUser {
-                email_verified: true,
-                ..NewUser::new(
-                    email.clone(),
-                    "Test User".to_string(),
-                    "password123".to_string(),
-                )
+            let ids: Vec<_> = tenet
+                .get_tenants_by_email("X@example.com".to_string())
+                .unwrap()
+                .iter()
+                .map(|tenant| tenant.id)
+                .collect();
+            assert_eq!(2, ids.len());
+            assert!(ids.contains(&a.id) && ids.contains(&b.id));
+
+            let login = |tenant: &Tenant, password: &str| {
+                tenant
+                    .authenticate_user(email.clone(), password.to_string())
+                    .unwrap()
+                    .is_some()
             };
-            let _created_user = tenant.add_user(&user).unwrap();
+            assert!(login(&a, "password-a") && login(&b, "password-b"));
+            assert!(!login(&a, "password-b") && !login(&b, "password-a"));
+        });
+    }
 
-            // Fetch tenant by username
-            let tenant_by_username = tenet.get_tenant_by_username(email).unwrap();
+    #[test]
+    fn role_checks_test() {
+        test_harness(|connection_string| {
+            let tenet = Tenet::new(connection_string);
+            let tenant = tenet.create_tenant("a".to_string()).unwrap();
+            let storage = tenant
+                .add_storage(&Storage::new_json_file("p", tenant.id))
+                .unwrap();
+            let shop = Application::new(ApplicationType::Shop, storage.id, tenant.id);
+            let first = tenant.add_application(&shop).unwrap();
+            let second = tenant.add_application(&shop).unwrap();
+            let user = tenant
+                .add_user(&NewUser::new("x@example.com", "X", "password"))
+                .unwrap();
+            tenant
+                .add_role(&Role::new(RoleType::User, user.id, first.id, tenant.id))
+                .unwrap();
 
-            // Verify correct tenant was returned
-            assert_eq!(tenant.id, tenant_by_username.id);
-            assert_eq!(tenant.title, tenant_by_username.title);
+            let has = |app, role| tenant.has_role(user.id, app, role).unwrap();
+            assert!(has(first.id, RoleType::User));
+            assert!(!has(first.id, RoleType::Administrator));
+            assert!(!has(second.id, RoleType::User));
+            assert_eq!(1, tenant.get_roles_for_application(first.id).unwrap().len());
+            assert!(
+                tenant
+                    .get_roles_for_application(second.id)
+                    .unwrap()
+                    .is_empty()
+            );
+
+            // Another tenant sees none of it.
+            let other = tenet.create_tenant("b".to_string()).unwrap();
+            assert!(!other.has_role(user.id, first.id, RoleType::User).unwrap());
+            assert!(
+                other
+                    .get_roles_for_application(first.id)
+                    .unwrap()
+                    .is_empty()
+            );
+
+            let admin = tenant
+                .add_role(&Role::new(
+                    RoleType::Administrator,
+                    user.id,
+                    second.id,
+                    tenant.id,
+                ))
+                .unwrap();
+            assert!(has(admin.application_id, RoleType::User));
         });
     }
 
@@ -771,23 +813,6 @@ mod tests {
             assert!(matches!(
                 tenant.add_user(&user),
                 Err(TenetError::AlreadyExists(_))
-            ));
-        });
-    }
-
-    #[test]
-    fn unknown_username_returns_not_found_test() {
-        test_harness(|connection_string| {
-            let tenet = Tenet::new(connection_string);
-            let unknown = "nobody@example.com".to_string();
-
-            assert!(matches!(
-                tenet.get_tenant_by_username(unknown.clone()),
-                Err(TenetError::NotFoundError)
-            ));
-            assert!(matches!(
-                tenet.get_tenant_id_by_username(unknown),
-                Err(TenetError::NotFoundError)
             ));
         });
     }

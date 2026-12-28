@@ -32,6 +32,9 @@
   The migration stops, without changing anything, if rows lack a tenant or
   reference or if duplicate assignments exist; find the latter with
   `SELECT user_id, application_id FROM roles GROUP BY 1, 2 HAVING count(*) > 1;` ([#30]).
+- E-mail addresses are unique per tenant instead of globally.
+  `Tenet::get_tenant_by_username` and `get_tenant_id_by_username` are replaced
+  by `get_tenants_by_email` ([#34]).
 
 ### Security
 
@@ -44,6 +47,10 @@
 - `authenticate_user` takes about as long for unknown users as for known ones
   ([#19]).
 
+### Added
+
+- `Tenant::has_role` and `Tenant::get_roles_for_application` ([#34]).
+
 [#22]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/22
 [#31]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/31
 [#20]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/20
@@ -55,6 +62,7 @@
 [#19]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/19
 [#29]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/29
 [#30]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/30
+[#34]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/34
 
 ## 0.4.0
 

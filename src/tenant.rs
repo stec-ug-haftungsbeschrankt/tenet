@@ -11,6 +11,7 @@ use crate::{
         dbtenant::DbTenant,
         dbuser::{DbUser, DbUserMessage},
     },
+    role_type::RoleType,
     user::{NewUser, User},
     validation,
 };
@@ -254,6 +255,29 @@ impl Tenant {
     }
 
     /* Roles */
+    /// Whether the user has at least the role `minimum` for the application.
+    /// `false` as well if this tenant has no such user or application.
+    pub fn has_role(
+        &self,
+        user_id: uuid::Uuid,
+        application_id: uuid::Uuid,
+        minimum: RoleType,
+    ) -> Result<bool, TenetError> {
+        let roles = self.get_roles_for_user(user_id)?;
+        Ok(roles
+            .iter()
+            .any(|role| role.application_id == application_id && role.role_type >= minimum))
+    }
+
+    /// The role assignments for an application of this tenant.
+    pub fn get_roles_for_application(
+        &self,
+        application_id: uuid::Uuid,
+    ) -> Result<Vec<Role>, TenetError> {
+        let rows = DbRole::find_by_application(self.pool()?, self.id, application_id)?;
+        rows.iter().map(Role::try_from).collect()
+    }
+
     pub fn get_roles(&self) -> Result<Vec<Role>, TenetError> {
         let rows = DbRole::find_by_tenant(self.pool()?, self.id)?;
         rows.iter().map(Role::try_from).collect()
