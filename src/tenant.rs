@@ -171,6 +171,61 @@ impl Tenant {
         User::try_from(&user).map(Some)
     }
 
+    /// Changes the password of a user who knows the current one.
+    ///
+    /// Attempts are not limited, see [`Tenant::authenticate_user`].
+    ///
+    /// # Errors
+    ///
+    /// [`TenetError::InvalidCredentials`] if `current` is wrong,
+    /// [`TenetError::Validation`] if `new` is not acceptable and
+    /// [`TenetError::NotFoundError`] if this tenant has no such user.
+    pub fn change_password(
+        &self,
+        user_id: uuid::Uuid,
+        current: &str,
+        new: &str,
+    ) -> Result<(), TenetError> {
+        let user = DbUser::find(self.pool()?, self.id, user_id)?;
+        if current.len() > validation::MAX_PASSWORD_LENGTH || !user.verify_password(current)? {
+            return Err(TenetError::InvalidCredentials);
+        }
+        self.reset_password(user_id, new)
+    }
+
+    /// Sets a new password without knowing the current one. The caller must
+    /// have established that this is allowed.
+    ///
+    /// # Errors
+    ///
+    /// Like [`Tenant::change_password`].
+    pub fn reset_password(&self, user_id: uuid::Uuid, new: &str) -> Result<(), TenetError> {
+        validation::password(new)?;
+        DbUser::set_password(self.pool()?, self.id, user_id, new)
+    }
+
+    /// Changes the profile (the full name) of a user.
+    pub fn update_user_profile(
+        &self,
+        user_id: uuid::Uuid,
+        full_name: &str,
+    ) -> Result<User, TenetError> {
+        let full_name = validation::not_blank("full name", full_name)?;
+        let user = DbUser::set_full_name(self.pool()?, self.id, user_id, &full_name)?;
+        User::try_from(&user)
+    }
+
+    /// Changes the e-mail address of a user. A new address is unverified.
+    ///
+    /// # Errors
+    ///
+    /// [`TenetError::AlreadyExists`] if another user of this tenant has it.
+    pub fn change_email(&self, user_id: uuid::Uuid, email: &str) -> Result<User, TenetError> {
+        let email = validation::email(email)?;
+        let user = DbUser::set_email(self.pool()?, self.id, user_id, &email)?;
+        User::try_from(&user)
+    }
+
     /* Applications */
     pub fn get_applications(&self) -> Result<Vec<Application>, TenetError> {
         let rows = DbApplication::find_by_tenant(self.pool()?, self.id)?;
@@ -205,6 +260,26 @@ impl Tenant {
         let created_application = DbApplication::create(self.pool()?, application_message)?;
 
         Application::try_from(&created_application)
+    }
+
+    /// Stores `application_type` and `storage_id` of the application with the
+    /// same `id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::NotFoundError`] if the application or the storage
+    /// does not belong to this tenant.
+    pub fn update_application(&self, application: &Application) -> Result<Application, TenetError> {
+        if let Some(storage_id) = application.storage_id {
+            DbStorage::find(self.pool()?, self.id, storage_id)?;
+        }
+        let message = DbApplicationMessage {
+            application_type: application.application_type.to_string(),
+            storage_id: application.storage_id,
+            db_tenant_id: self.id,
+        };
+        let updated = DbApplication::update(self.pool()?, self.id, application.id, message)?;
+        Application::try_from(&updated)
     }
 
     /// Deletes a application of this tenant.
@@ -242,6 +317,24 @@ impl Tenant {
         let created_storage = DbStorage::create(self.pool()?, storage_message)?;
 
         Storage::try_from(&created_storage)
+    }
+
+    /// Stores the type and settings of the storage with the same `id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::NotFoundError`] if this tenant has no such storage.
+    pub fn update_storage(&self, storage: &Storage) -> Result<Storage, TenetError> {
+        let message = DbStorageMessage {
+            storage_type: storage.storage_type.to_string(),
+            path: storage.path.clone(),
+            connection_string: storage.connection_string.clone(),
+            schema: storage.schema.clone(),
+            table_prefix: storage.table_prefix.clone(),
+            db_tenant_id: self.id,
+        };
+        let updated = DbStorage::update(self.pool()?, self.id, storage.id, message)?;
+        Storage::try_from(&updated)
     }
 
     /// Deletes a storage of this tenant.
@@ -310,6 +403,23 @@ impl Tenant {
         let created_role = DbRole::create(self.pool()?, role_message)?;
 
         Role::try_from(&created_role)
+    }
+
+    /// Changes the role type of an assignment.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::NotFoundError`] if this tenant has no such role.
+    pub fn set_role(&self, role_id: uuid::Uuid, role_type: RoleType) -> Result<Role, TenetError> {
+        let role = DbRole::find(self.pool()?, self.id, role_id)?;
+        let message = DbRoleMessage {
+            role_type: role_type.to_string(),
+            user_id: role.user_id,
+            application_id: role.application_id,
+            db_tenant_id: self.id,
+        };
+        let updated = DbRole::update(self.pool()?, self.id, role_id, message)?;
+        Role::try_from(&updated)
     }
 
     /// Deletes a role of this tenant.

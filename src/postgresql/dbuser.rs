@@ -132,6 +132,63 @@ impl DbUser {
         require_affected(affected)
     }
 
+    /// Replaces the password of a user of the given tenant.
+    pub fn set_password(
+        pool: &Pool,
+        tenant_id: Uuid,
+        id: Uuid,
+        password: &str,
+    ) -> Result<(), TenetError> {
+        let hashed = hash(password)?;
+        let mut connection = database::connection(pool)?;
+
+        let affected = diesel::update(users::table)
+            .filter(users::id.eq(id))
+            .filter(users::db_tenant_id.eq(tenant_id))
+            .set(users::password.eq(hashed))
+            .execute(&mut connection)?;
+        require_affected(affected)
+    }
+
+    pub fn set_full_name(
+        pool: &Pool,
+        tenant_id: Uuid,
+        id: Uuid,
+        full_name: &str,
+    ) -> Result<Self, TenetError> {
+        let mut connection = database::connection(pool)?;
+
+        let user = diesel::update(users::table)
+            .filter(users::id.eq(id))
+            .filter(users::db_tenant_id.eq(tenant_id))
+            .set(users::full_name.eq(full_name))
+            .get_result(&mut connection)?;
+        Ok(user)
+    }
+
+    /// Changes the address, which is then no longer verified. Setting the
+    /// current address again keeps the verification.
+    pub fn set_email(
+        pool: &Pool,
+        tenant_id: Uuid,
+        id: Uuid,
+        email: &str,
+    ) -> Result<Self, TenetError> {
+        let mut connection = database::connection(pool)?;
+
+        let changed = diesel::update(users::table)
+            .filter(users::id.eq(id))
+            .filter(users::db_tenant_id.eq(tenant_id))
+            .filter(users::email.ne(email))
+            .set((users::email.eq(email), users::email_verified.eq(false)))
+            .get_result(&mut connection)
+            .optional()?;
+        match changed {
+            Some(user) => Ok(user),
+            None => Self::find(pool, tenant_id, id),
+        }
+    }
+
     /// Deletes a user of the given tenant.
     pub fn delete(pool: &Pool, tenant_id: Uuid, id: Uuid) -> Result<(), TenetError> {
         let mut connection = database::connection(pool)?;

@@ -292,6 +292,9 @@ impl Tenet {
 mod security_tests;
 
 #[cfg(test)]
+mod update_tests;
+
+#[cfg(test)]
 mod migration_tests;
 
 #[cfg(test)]

@@ -13,7 +13,7 @@ use crate::schema::storages;
 
 #[derive(Serialize, Deserialize, PartialEq, AsChangeset)]
 #[diesel(belongs_to(DbTenant))]
-#[diesel(table_name = storages)]
+#[diesel(table_name = storages, treat_none_as_null = true)]
 pub struct DbStorageMessage {
     pub storage_type: String,
     pub path: Option<String>,
@@ -86,7 +86,6 @@ impl DbStorage {
     }
 
     /// Updates a record of the given tenant. The record cannot be moved to another tenant.
-    #[allow(dead_code)] // no public update API yet, see issue #23
     pub fn update(
         pool: &Pool,
         tenant_id: Uuid,

@@ -44,6 +44,10 @@ pub enum TenetError {
     #[error("Not connected to a database")]
     NotConnected,
 
+    /// The given current password is wrong
+    #[error("Invalid credentials")]
+    InvalidCredentials,
+
     /// The input was rejected
     #[error("Invalid input: {0}")]
     Validation(String),
