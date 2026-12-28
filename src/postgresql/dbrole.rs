@@ -71,6 +71,19 @@ impl DbRole {
         Ok(roles)
     }
 
+    pub fn find_by_application(
+        pool: &Pool,
+        tenant_id: Uuid,
+        application_id: Uuid,
+    ) -> Result<Vec<Self>, TenetError> {
+        let mut connection = database::connection(pool)?;
+        let roles = roles::table
+            .filter(roles::db_tenant_id.eq(tenant_id))
+            .filter(roles::application_id.eq(application_id))
+            .load(&mut connection)?;
+        Ok(roles)
+    }
+
     pub fn find(pool: &Pool, tenant_id: uuid::Uuid, id: Uuid) -> Result<Self, TenetError> {
         let mut connection = database::connection(pool)?;
         let role = roles::table

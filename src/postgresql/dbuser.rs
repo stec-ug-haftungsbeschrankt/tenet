@@ -84,13 +84,14 @@ impl DbUser {
         Ok(user)
     }
 
-    pub fn find_by_email(pool: &Pool, email: String) -> Result<Self, TenetError> {
+    /// The accounts with this address, at most one per tenant.
+    pub fn find_all_by_email(pool: &Pool, email: String) -> Result<Vec<Self>, TenetError> {
         let email = normalize_email(&email);
         let mut connection = database::connection(pool)?;
-        let user = users::table
+        let users = users::table
             .filter(users::email.eq(email))
-            .first(&mut connection)?;
-        Ok(user)
+            .load(&mut connection)?;
+        Ok(users)
     }
 
     pub fn find_by_tenant_and_email(
