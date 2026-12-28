@@ -7,6 +7,9 @@
 - The down migrations can be run again ([#22]).
 - An unknown username returns `NotFoundError` instead of panicking, and unknown
   values in the database return the new `InvalidData` error ([#20]).
+- Tenants, users and applications with related data can be deleted; related
+  records are removed with them. Deleting a storage that is in use returns the
+  new `InUse` error ([#21]).
 
 ### Breaking changes
 
@@ -19,6 +22,7 @@
 [#22]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/22
 [#31]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/31
 [#20]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/20
+[#21]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/21
 
 ## 0.4.0
 

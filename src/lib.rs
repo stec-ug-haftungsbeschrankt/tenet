@@ -837,4 +837,48 @@ mod tests {
             assert!(invalid(tenant.get_storages()));
         });
     }
+
+    #[test]
+    fn delete_populated_records_test() {
+        test_harness(|connection_string| {
+            let tenet = Tenet::new(connection_string);
+            let tenant = tenet.create_tenant("a".to_string()).unwrap();
+            let storage = tenant
+                .add_storage(&Storage::new_json_file("p", tenant.id))
+                .unwrap();
+            let shop = Application::new(ApplicationType::Shop, storage.id, tenant.id);
+            let first = tenant.add_application(&shop).unwrap();
+            let second = tenant.add_application(&shop).unwrap();
+            let user = tenant
+                .add_user(&NewUser::new("a@example.com", "A", "password"))
+                .unwrap();
+            let other = tenant
+                .add_user(&NewUser::new("b@example.com", "B", "password"))
+                .unwrap();
+            for (user_id, application_id) in [
+                (user.id, first.id),
+                (other.id, second.id),
+                (other.id, first.id),
+            ] {
+                let role = Role::new(RoleType::User, user_id, application_id, tenant.id);
+                tenant.add_role(&role).unwrap();
+            }
+
+            assert!(matches!(
+                tenant.delete_storage(storage.id),
+                Err(TenetError::InUse)
+            ));
+
+            tenant.delete_user(user.id).unwrap();
+            assert_eq!(2, tenant.get_roles().unwrap().len());
+            tenant.delete_application(second.id).unwrap();
+            assert_eq!(1, tenant.get_roles().unwrap().len());
+
+            tenet.delete_tenant(tenant.id).unwrap();
+            assert!(tenant.get_users().unwrap().is_empty());
+            assert!(tenant.get_applications().unwrap().is_empty());
+            assert!(tenant.get_storages().unwrap().is_empty());
+            assert!(tenant.get_roles().unwrap().is_empty());
+        });
+    }
 }

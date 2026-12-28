@@ -1,5 +1,6 @@
 use chrono::{NaiveDateTime, Utc};
 use diesel::prelude::*;
+use diesel::result::{DatabaseErrorKind, Error};
 use diesel::{self, Insertable, Queryable};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -113,7 +114,11 @@ impl DbStorage {
                 .filter(storages::id.eq(id))
                 .filter(storages::db_tenant_id.eq(tenant_id)),
         )
-        .execute(&mut connection)?;
+        .execute(&mut connection)
+        .map_err(|error| match error {
+            Error::DatabaseError(DatabaseErrorKind::ForeignKeyViolation, _) => TenetError::InUse,
+            other => other.into(),
+        })?;
         require_affected(affected)
     }
 }
