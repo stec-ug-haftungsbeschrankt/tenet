@@ -70,6 +70,7 @@
 - E-mail verification and password reset tokens, database sessions, disabling of
   accounts and lockout after failed logins ([#33]).
 - TOTP as a second factor, with recovery codes ([#33]).
+- Passkeys and security keys as a second factor, feature `webauthn` ([#33]).
 
 ### Changed
 

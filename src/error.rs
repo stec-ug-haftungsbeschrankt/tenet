@@ -52,6 +52,14 @@ pub enum TenetError {
     #[error("Encryption or decryption failed")]
     EncryptionError,
 
+    /// A passkey operation without a relying party, see `TenetBuilder::webauthn`
+    #[error("WebAuthn is not configured")]
+    WebauthnNotConfigured,
+
+    /// The browser's WebAuthn answer was not acceptable
+    #[error("WebAuthn failed: {0}")]
+    Webauthn(String),
+
     /// The given current password is wrong
     #[error("Invalid credentials")]
     InvalidCredentials,

@@ -154,6 +154,12 @@ connection string. Passwords are only stored as Argon2id hashes.
   `authenticate_user` answers `Authentication::SecondFactorRequired`; finish with
   `complete_second_factor`. Note that `create_session` trusts its caller: call it
   only for a completed login.
+- **Passkeys and security keys** (feature `webauthn`, needs OpenSSL): configure
+  your domain with `TenetBuilder::webauthn` (or `Tenant::with_webauthn` per
+  tenant), register with `start_passkey_registration` /
+  `finish_passkey_registration` and log in with `start_passkey_authentication` /
+  `finish_passkey_authentication`. `regenerate_recovery_codes` gives users
+  without TOTP a way back in. Login without a password is not supported.
 
 ## Tenant isolation
 

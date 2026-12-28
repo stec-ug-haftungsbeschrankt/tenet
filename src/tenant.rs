@@ -30,6 +30,9 @@ pub struct Tenant {
     pub(crate) key: Option<EncryptionKey>,
     #[serde(skip)]
     pub(crate) lockout: Option<LockoutPolicy>,
+    #[cfg(feature = "webauthn")]
+    #[serde(skip)]
+    pub(crate) webauthn: Option<std::sync::Arc<webauthn_rs::Webauthn>>,
 }
 
 impl Tenant {
@@ -47,6 +50,8 @@ impl Tenant {
             pool: Some(pool),
             key,
             lockout,
+            #[cfg(feature = "webauthn")]
+            webauthn: None,
         }
     }
 }
@@ -72,6 +77,8 @@ impl Tenant {
             pool: None,
             key: None,
             lockout: None,
+            #[cfg(feature = "webauthn")]
+            webauthn: None,
         }
     }
 
@@ -192,7 +199,7 @@ impl Tenant {
         {
             log::warn!("Could not upgrade password hash: {error}");
         }
-        if self.has_totp(user.id).await? {
+        if self.has_second_factor(user.id).await? {
             return Ok(Authentication::SecondFactorRequired {
                 user_id: user.id,
                 challenge: self.second_factor_challenge(user.id).await?,
@@ -213,7 +220,7 @@ impl Tenant {
         } else if (user.failed_logins > 0 || user.locked_until.is_some())
             // With a second factor only that resets the count: otherwise
             // knowing the password would allow unlimited guesses of codes.
-            && !self.has_totp(user.id).await?
+            && !self.has_second_factor(user.id).await?
         {
             DbUser::clear_failures(self.pool()?, self.id, user.id).await?;
         }

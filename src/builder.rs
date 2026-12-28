@@ -28,6 +28,8 @@ pub struct TenetBuilder {
     url: String,
     key: Option<EncryptionKey>,
     lockout: Option<LockoutPolicy>,
+    #[cfg(feature = "webauthn")]
+    webauthn: Option<Arc<webauthn_rs::Webauthn>>,
     max_connections: u32,
     connection_timeout: Duration,
     run_migrations: bool,
@@ -40,6 +42,8 @@ impl TenetBuilder {
             url,
             key: None,
             lockout: Some(LockoutPolicy::default()),
+            #[cfg(feature = "webauthn")]
+            webauthn: None,
             max_connections: 10,
             connection_timeout: Duration::from_secs(30),
             run_migrations: true,
@@ -59,6 +63,22 @@ impl TenetBuilder {
     /// The default is [`LockoutPolicy::default`].
     pub fn lockout(mut self, policy: Option<LockoutPolicy>) -> Self {
         self.lockout = policy;
+        self
+    }
+
+    /// The WebAuthn relying party (your domain), needed for passkeys.
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    /// use stec_tenet::{Tenet, webauthn_rs::{WebauthnBuilder, prelude::Url}};
+    ///
+    /// let origin = Url::parse("https://example.com").unwrap();
+    /// let webauthn = WebauthnBuilder::new("example.com", &origin).unwrap().build().unwrap();
+    /// let builder = Tenet::builder("postgres://localhost/tenet").webauthn(Arc::new(webauthn));
+    /// ```
+    #[cfg(feature = "webauthn")]
+    pub fn webauthn(mut self, webauthn: Arc<webauthn_rs::Webauthn>) -> Self {
+        self.webauthn = Some(webauthn);
         self
     }
 
@@ -134,6 +154,8 @@ impl TenetBuilder {
             settings,
             key: self.key,
             lockout: self.lockout,
+            #[cfg(feature = "webauthn")]
+            webauthn: self.webauthn,
         })
     }
 }

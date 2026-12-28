@@ -1,8 +1,8 @@
-//! The second factor: time-based one-time passwords and recovery codes.
+//! The second factor: time-based one-time passwords, passkeys and recovery codes.
 
 use std::time::Duration;
 
-use chrono::Utc;
+use chrono::{NaiveDateTime, Utc};
 use rand::RngExt;
 use totp_rs::{Builder, Secret, Totp};
 use uuid::Uuid;
@@ -11,6 +11,7 @@ use crate::{
     Tenant, TenetError, User,
     encryption::EncryptionKey,
     postgresql::{
+        dbpasskey,
         dbtoken::{self, Purpose},
         dbtotp,
         dbuser::DbUser,
@@ -30,7 +31,8 @@ pub enum Authentication {
     /// The password is right and no second factor is set up.
     Authenticated(User),
     /// The password is right, but the user is not logged in yet: pass
-    /// `challenge` and a code to [`Tenant::complete_second_factor`].
+    /// `challenge` and a code to [`Tenant::complete_second_factor`], or use a
+    /// passkey (feature `webauthn`).
     SecondFactorRequired { user_id: Uuid, challenge: String },
 }
 
@@ -74,6 +76,15 @@ impl std::fmt::Debug for TotpEnrollment {
     }
 }
 
+/// A registered passkey or security key.
+#[derive(Debug, Clone, serde_derive::Serialize)]
+pub struct PasskeyInfo {
+    pub id: Uuid,
+    pub name: String,
+    pub created_at: NaiveDateTime,
+    pub last_used_at: Option<NaiveDateTime>,
+}
+
 fn totp(secret: Secret, issuer: Option<&str>, account: &str) -> Result<Totp, TenetError> {
     Builder::new()
         .with_secret(secret)
@@ -102,10 +113,75 @@ impl Tenant {
         self.key.as_ref().ok_or(TenetError::EncryptionKeyRequired)
     }
 
-    /// Whether logging in needs a second factor.
-    pub(crate) async fn has_totp(&self, user_id: Uuid) -> Result<bool, TenetError> {
-        let enrolled = dbtotp::find(self.pool()?, self.id, user_id).await?;
-        Ok(enrolled.is_some_and(|totp| totp.confirmed))
+    /// Whether logging in needs a second factor. Independent of the `webauthn`
+    /// feature: a build without it must not let passkey users in by password.
+    pub(crate) async fn has_second_factor(&self, user_id: Uuid) -> Result<bool, TenetError> {
+        let pool = self.pool()?;
+        let enrolled = dbtotp::find(pool, self.id, user_id).await?;
+        Ok(enrolled.is_some_and(|totp| totp.confirmed)
+            || !dbpasskey::find_by_user(pool, self.id, user_id)
+                .await?
+                .is_empty())
+    }
+
+    /// The user of a valid login challenge, unless locked or disabled.
+    pub(crate) async fn challenged_user(
+        &self,
+        challenge: &str,
+    ) -> Result<Option<DbUser>, TenetError> {
+        let pool = self.pool()?;
+        let hash = token::hash(challenge);
+        let user_id = match dbtoken::find(pool, self.id, Purpose::SecondFactor, &hash).await {
+            Ok(user_id) => user_id,
+            Err(TenetError::NotFoundError) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let user = DbUser::find(pool, self.id, user_id).await?;
+        Ok((!user.disabled && !user.is_locked()).then_some(user))
+    }
+
+    /// The passkeys of a user.
+    pub async fn get_passkeys(&self, user_id: Uuid) -> Result<Vec<PasskeyInfo>, TenetError> {
+        let rows = dbpasskey::find_by_user(self.pool()?, self.id, user_id).await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| PasskeyInfo {
+                id: row.id,
+                name: row.name,
+                created_at: row.created_at,
+                last_used_at: row.last_used_at,
+            })
+            .collect())
+    }
+
+    /// Removes a passkey of a user. Who may do this is up to the application.
+    pub async fn delete_passkey(&self, user_id: Uuid, passkey_id: Uuid) -> Result<(), TenetError> {
+        dbpasskey::delete(self.pool()?, self.id, user_id, passkey_id).await
+    }
+
+    /// Replaces the recovery codes of a user with a second factor. They cannot
+    /// be read again. [`Tenant::confirm_totp`] creates the first set; users with
+    /// passkeys only get theirs here.
+    ///
+    /// # Errors
+    ///
+    /// [`TenetError::NotFoundError`] if the user has no second factor.
+    pub async fn regenerate_recovery_codes(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<String>, TenetError> {
+        if !self.has_second_factor(user_id).await? {
+            return Err(TenetError::NotFoundError);
+        }
+        let codes: Vec<String> = (0..RECOVERY_CODES)
+            .map(|_| {
+                let bytes: [u8; 10] = rand::rng().random();
+                bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+            })
+            .collect();
+        let hashes: Vec<_> = codes.iter().map(|code| token::hash(code)).collect();
+        dbtotp::replace_recovery_codes(self.pool()?, self.id, user_id, &hashes).await?;
+        Ok(codes)
     }
 
     /// Issues the challenge for the second step of a login.
@@ -177,14 +253,7 @@ impl Tenant {
             return Err(TenetError::InvalidCredentials);
         }
 
-        let codes: Vec<String> = (0..RECOVERY_CODES)
-            .map(|_| {
-                let bytes: [u8; 10] = rand::rng().random();
-                bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-            })
-            .collect();
-        let hashes: Vec<_> = codes.iter().map(|code| token::hash(code)).collect();
-        dbtotp::replace_recovery_codes(pool, self.id, user_id, &hashes).await?;
+        let codes = self.regenerate_recovery_codes(user_id).await?;
         self.revoke_user_sessions(user_id).await?;
         Ok(codes)
     }
@@ -199,23 +268,21 @@ impl Tenant {
     ) -> Result<Option<User>, TenetError> {
         let pool = self.pool()?;
         let hash = token::hash(challenge);
-        let user_id = match dbtoken::find(pool, self.id, Purpose::SecondFactor, &hash).await {
-            Ok(user_id) => user_id,
-            Err(TenetError::NotFoundError) => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        let user = DbUser::find(pool, self.id, user_id).await?;
-        if user.disabled || user.is_locked() {
-            return Ok(None);
-        }
-        let Some(enrolled) = dbtotp::find(pool, self.id, user_id).await? else {
+        let Some(user) = self.challenged_user(challenge).await? else {
             return Ok(None);
         };
+        let user_id = user.id;
 
-        let secret = self
-            .encryption_key()?
-            .decrypt(&enrolled.secret, &context(self.id, user_id))?;
-        let accepted = match matching_step(&secret, code)? {
+        let step = match dbtotp::find(pool, self.id, user_id).await? {
+            Some(enrolled) if enrolled.confirmed => {
+                let secret = self
+                    .encryption_key()?
+                    .decrypt(&enrolled.secret, &context(self.id, user_id))?;
+                matching_step(&secret, code)?
+            }
+            _ => None,
+        };
+        let accepted = match step {
             Some(step) => dbtotp::use_step(pool, self.id, user_id, step).await?,
             None => {
                 let code = code.trim().to_lowercase();
@@ -237,11 +304,14 @@ impl Tenant {
         User::try_from(&user).map(Some)
     }
 
-    /// Removes the second factor and the recovery codes of a user. Who may do
+    /// Removes TOTP, and the recovery codes if no passkey remains. Who may do
     /// this is up to the application.
     pub async fn disable_totp(&self, user_id: Uuid) -> Result<(), TenetError> {
         let pool = self.pool()?;
         DbUser::find(pool, self.id, user_id).await?;
-        dbtotp::delete(pool, self.id, user_id).await
+        let keep_codes = !dbpasskey::find_by_user(pool, self.id, user_id)
+            .await?
+            .is_empty();
+        dbtotp::delete(pool, self.id, user_id, keep_codes).await
     }
 }

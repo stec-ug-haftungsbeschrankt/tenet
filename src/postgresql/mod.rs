@@ -1,5 +1,6 @@
 pub mod database;
 pub mod dbapplication;
+pub mod dbpasskey;
 pub mod dbrole;
 pub mod dbsession;
 pub mod dbstorage;
