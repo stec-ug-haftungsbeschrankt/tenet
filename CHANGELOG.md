@@ -5,6 +5,8 @@
 ### Fixed
 
 - The down migrations can be run again ([#22]).
+- An unknown username returns `NotFoundError` instead of panicking, and unknown
+  values in the database return the new `InvalidData` error ([#20]).
 
 ### Breaking changes
 
@@ -16,6 +18,7 @@
 
 [#22]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/22
 [#31]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/31
+[#20]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/20
 
 ## 0.4.0
 

@@ -25,6 +25,9 @@
 //! let created_user = tenant.add_user(&user).unwrap();
 //! ```
 
+// A panic in a library takes down the caller: return errors instead.
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 mod application;
 pub mod application_type;
 pub mod encryption_modes;
@@ -184,12 +187,10 @@ impl Tenet {
     ///
     /// Returns a `TenetError::NotFoundError` if the user or tenant is not found.
     pub fn get_tenant_id_by_username(&self, username: String) -> Result<uuid::Uuid, TenetError> {
-        let user = DbUser::find_by_email(&self.pool, username).unwrap();
-        if let Ok(tenant) = DbTenant::find(&self.pool, user.db_tenant_id.unwrap()) {
-            return Ok(tenant.id);
-        }
-
-        Err(TenetError::NotFoundError)
+        let user = DbUser::find_by_email(&self.pool, username)?;
+        let tenant_id = user.db_tenant_id.ok_or(TenetError::NotFoundError)?;
+        let tenant = DbTenant::find(&self.pool, tenant_id)?;
+        Ok(tenant.id)
     }
 
     /// Finds a tenant by a username of one of its users.
@@ -206,12 +207,10 @@ impl Tenet {
     ///
     /// Returns a `TenetError::NotFoundError` if the user or tenant is not found.
     pub fn get_tenant_by_username(&self, username: String) -> Result<Tenant, TenetError> {
-        let user = DbUser::find_by_email(&self.pool, username).unwrap();
-        if let Ok(tenant) = DbTenant::find(&self.pool, user.db_tenant_id.unwrap()) {
-            return Ok(Tenant::from_db(&tenant, self.pool.clone()));
-        }
-
-        Err(TenetError::NotFoundError)
+        let user = DbUser::find_by_email(&self.pool, username)?;
+        let tenant_id = user.db_tenant_id.ok_or(TenetError::NotFoundError)?;
+        let tenant = DbTenant::find(&self.pool, tenant_id)?;
+        Ok(Tenant::from_db(&tenant, self.pool.clone()))
     }
 
     /// Finds a tenant by its ID.
@@ -771,6 +770,71 @@ mod tests {
                 tenant.add_user(&user),
                 Err(TenetError::AlreadyExists(_))
             ));
+        });
+    }
+
+    #[test]
+    fn unknown_username_returns_not_found_test() {
+        test_harness(|connection_string| {
+            let tenet = Tenet::new(connection_string);
+            let unknown = "nobody@example.com".to_string();
+
+            assert!(matches!(
+                tenet.get_tenant_by_username(unknown.clone()),
+                Err(TenetError::NotFoundError)
+            ));
+            assert!(matches!(
+                tenet.get_tenant_id_by_username(unknown),
+                Err(TenetError::NotFoundError)
+            ));
+        });
+    }
+
+    #[test]
+    fn unknown_enum_values_return_invalid_data_test() {
+        test_harness(|connection_string| {
+            let tenet = Tenet::new(connection_string.clone());
+            let tenant = tenet.create_tenant("a".to_string()).unwrap();
+            let storage = tenant
+                .add_storage(&Storage::new_json_file("p", tenant.id))
+                .unwrap();
+            let application = tenant
+                .add_application(&Application::new(
+                    ApplicationType::Shop,
+                    storage.id,
+                    tenant.id,
+                ))
+                .unwrap();
+            let user = tenant
+                .add_user(&NewUser::new("a@example.com", "A", "password"))
+                .unwrap();
+            tenant
+                .add_role(&Role::new(
+                    RoleType::User,
+                    user.id,
+                    application.id,
+                    tenant.id,
+                ))
+                .unwrap();
+
+            PgConnection::establish(&connection_string)
+                .unwrap()
+                .batch_execute(
+                    "UPDATE users SET encryption_mode = 'x';
+                     UPDATE roles SET role_type = 'x';
+                     UPDATE applications SET application_type = 'x';
+                     UPDATE storages SET storage_type = 'x';",
+                )
+                .unwrap();
+
+            fn invalid<T>(result: Result<T, TenetError>) -> bool {
+                matches!(result, Err(TenetError::InvalidData(_)))
+            }
+            assert!(invalid(tenant.get_users()));
+            assert!(invalid(tenant.get_user_by_id(user.id)));
+            assert!(invalid(tenant.get_roles()));
+            assert!(invalid(tenant.get_applications()));
+            assert!(invalid(tenant.get_storages()));
         });
     }
 }

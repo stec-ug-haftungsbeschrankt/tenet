@@ -2,7 +2,7 @@ use std::str::FromStr;
 
 use chrono::NaiveDateTime;
 
-use crate::{encryption_modes::EncryptionModes, postgresql::dbuser::DbUser};
+use crate::{TenetError, encryption_modes::EncryptionModes, postgresql::dbuser::DbUser};
 
 /// A stored user, as returned by [`crate::Tenant`].
 ///
@@ -21,19 +21,27 @@ pub struct User {
     pub db_tenant_id: Option<uuid::Uuid>,
 }
 
-impl From<&DbUser> for User {
-    fn from(value: &DbUser) -> Self {
-        User {
+impl TryFrom<&DbUser> for User {
+    type Error = TenetError;
+
+    fn try_from(value: &DbUser) -> Result<Self, TenetError> {
+        let encryption_mode = EncryptionModes::from_str(&value.encryption_mode).map_err(|_| {
+            TenetError::InvalidData(format!(
+                "unknown encryption_mode {:?}",
+                value.encryption_mode
+            ))
+        })?;
+        Ok(User {
             id: value.id,
             username: value.email.clone(), // We do not have a concept of username at the moment, we just use email
-            encryption_mode: EncryptionModes::from_str(&value.encryption_mode).unwrap(),
+            encryption_mode,
             email: value.email.clone(),
             email_verified: value.email_verified,
             full_name: value.full_name.clone(),
             created_at: value.created_at,
             updated_at: value.updated_at,
             db_tenant_id: value.db_tenant_id,
-        }
+        })
     }
 }
 
