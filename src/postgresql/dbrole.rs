@@ -105,7 +105,6 @@ impl DbRole {
     }
 
     /// Updates a record of the given tenant. The record cannot be moved to another tenant.
-    #[allow(dead_code)] // no public update API yet, see issue #23
     pub fn update(
         pool: &Pool,
         tenant_id: Uuid,

@@ -50,6 +50,8 @@
 ### Added
 
 - `Tenant::has_role` and `Tenant::get_roles_for_application` ([#34]).
+- `Tenant::change_password`, `reset_password`, `update_user_profile`,
+  `change_email`, `set_role`, `update_storage` and `update_application` ([#23]).
 
 [#22]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/22
 [#31]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/31
@@ -63,6 +65,7 @@
 [#29]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/29
 [#30]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/30
 [#34]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/34
+[#23]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/23
 
 ## 0.4.0
 

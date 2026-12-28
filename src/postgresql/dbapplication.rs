@@ -12,7 +12,7 @@ use crate::schema::applications;
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, AsChangeset)]
 #[diesel(belongs_to(DbTenant))]
-#[diesel(table_name = applications)]
+#[diesel(table_name = applications, treat_none_as_null = true)]
 pub struct DbApplicationMessage {
     pub application_type: String,
     pub storage_id: Option<uuid::Uuid>,
@@ -80,7 +80,6 @@ impl DbApplication {
     }
 
     /// Updates a record of the given tenant. The record cannot be moved to another tenant.
-    #[allow(dead_code)] // no public update API yet, see issue #23
     pub fn update(
         pool: &Pool,
         tenant_id: Uuid,
