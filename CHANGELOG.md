@@ -38,6 +38,9 @@
 - Storage connection strings are stored encrypted and need a key, see
   `Tenet::try_new_with_key`; plaintext values are encrypted on the first start
   with a key. `Storage` no longer serializes `connection_string` ([#17]).
+- The API is asynchronous (Tokio) and uses `diesel-async` instead of `libpq` and
+  r2d2: add `.await`. `PG*` environment variables are no longer read, and TLS
+  connections verify the server certificate ([#39]).
 
 ### Security
 
@@ -58,6 +61,8 @@
 - `Tenant::has_role` and `Tenant::get_roles_for_application` ([#34]).
 - `Tenant::change_password`, `reset_password`, `update_user_profile`,
   `change_email`, `set_role`, `update_storage` and `update_application` ([#23]).
+- `Tenet::builder` (pool size, timeout, TLS, separate migrations), `_page`
+  variants of the listings and `get_tenants_by_title` ([#39]).
 
 ### Changed
 
@@ -82,6 +87,7 @@
 [#38]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/38
 [#32]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/32
 [#24]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/24
+[#39]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/39
 
 ## 0.4.0
 

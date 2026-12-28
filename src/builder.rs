@@ -1,0 +1,129 @@
+use std::{sync::Arc, time::Duration};
+
+use log::info;
+
+use crate::{
+    DEFAULT_DATABASE_URL, EncryptionKey, Tenet, TenetError,
+    postgresql::{database, dbstorage::DbStorage},
+};
+
+/// Options for connecting a [`Tenet`], created with [`Tenet::builder`].
+///
+/// ```no_run
+/// # async fn example() -> Result<(), stec_tenet::TenetError> {
+/// use std::time::Duration;
+/// use stec_tenet::Tenet;
+///
+/// let tenet = Tenet::builder("postgres://user:password@localhost/mydb")
+///     .max_connections(20)
+///     .connection_timeout(Duration::from_secs(5))
+///     .run_migrations(false)
+///     .connect()
+///     .await?;
+/// # Ok(())
+/// # }
+/// ```
+#[must_use]
+pub struct TenetBuilder {
+    url: String,
+    key: Option<EncryptionKey>,
+    max_connections: u32,
+    connection_timeout: Duration,
+    run_migrations: bool,
+    tls: Option<Arc<rustls::ClientConfig>>,
+}
+
+impl TenetBuilder {
+    pub(crate) fn new(url: String) -> Self {
+        TenetBuilder {
+            url,
+            key: None,
+            max_connections: 10,
+            connection_timeout: Duration::from_secs(30),
+            run_migrations: true,
+            tls: None,
+        }
+    }
+
+    /// The key that protects storage connection strings; required to store or
+    /// read them. Strings an earlier version stored in plain text are encrypted
+    /// on connect.
+    pub fn encryption_key(mut self, key: EncryptionKey) -> Self {
+        self.key = Some(key);
+        self
+    }
+
+    /// The size of the connection pool, 10 by default. 0 is treated as 1.
+    pub fn max_connections(mut self, max_connections: u32) -> Self {
+        self.max_connections = max_connections.max(1);
+        self
+    }
+
+    /// How long a call waits for a connection, 30 seconds by default.
+    pub fn connection_timeout(mut self, timeout: Duration) -> Self {
+        self.connection_timeout = timeout.max(Duration::from_millis(1));
+        self
+    }
+
+    /// Whether [`TenetBuilder::connect`] runs pending migrations (default).
+    /// Switch it off to run them separately with [`Tenet::migrate`].
+    pub fn run_migrations(mut self, run: bool) -> Self {
+        self.run_migrations = run;
+        self
+    }
+
+    /// Replaces the TLS configuration, for example to trust a private
+    /// certificate authority. By default the certificate is verified against
+    /// the certificates the operating system trusts. Whether TLS is used is
+    /// decided by `sslmode` in the connection string.
+    pub fn tls_config(mut self, config: rustls::ClientConfig) -> Self {
+        self.tls = Some(Arc::new(config));
+        self
+    }
+
+    /// Connects to the database.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`TenetError`] if the database is unreachable or the migrations
+    /// fail.
+    pub async fn connect(self) -> Result<Tenet, TenetError> {
+        let url = if self.url.is_empty() {
+            info!("Database url not set, using default ConnectionString");
+            DEFAULT_DATABASE_URL.to_string()
+        } else {
+            self.url
+        };
+        info!("Initializing Tenet Database");
+        info!(
+            "Tenet connection string: {}",
+            database::redact_connection_string(&url)
+        );
+        let settings = database::Settings { url, tls: self.tls };
+
+        // Also establishes that the database can be reached at all: the pool
+        // would only report a timeout.
+        let connection = database::connect(&settings).await?;
+        if self.run_migrations {
+            database::migrate(connection).await?;
+        }
+
+        let pool = database::build_pool(
+            settings.clone(),
+            self.max_connections,
+            self.connection_timeout,
+        )
+        .await?;
+        if self.run_migrations
+            && let Some(key) = &self.key
+        {
+            DbStorage::encrypt_plaintext(&pool, key).await?;
+        }
+
+        Ok(Tenet {
+            pool,
+            settings,
+            key: self.key,
+        })
+    }
+}

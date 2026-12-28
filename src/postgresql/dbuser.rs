@@ -2,6 +2,7 @@ use argon2::Config;
 use chrono::{NaiveDateTime, Utc};
 use diesel::prelude::*;
 use diesel::{self, Insertable, Queryable};
+use diesel_async::RunQueryDsl;
 use rand::RngExt;
 use uuid::Uuid;
 
@@ -9,6 +10,7 @@ use super::database::Pool;
 use super::dbtenant::DbTenant;
 use super::{database, require_affected};
 use crate::TenetError;
+use crate::page::Page;
 use crate::schema::users;
 use crate::validation::normalize_email;
 
@@ -32,6 +34,10 @@ fn hash(password: &str) -> Result<String, TenetError> {
         &salt,
         &Config::default(),
     )?)
+}
+
+async fn hash_async(password: String) -> Result<String, TenetError> {
+    database::blocking(move || hash(&password)).await
 }
 
 // Deliberately neither `Debug` nor `Serialize`: `password` holds the hash.
@@ -67,144 +73,165 @@ impl From<DbUserMessage> for DbUser {
 }
 
 impl DbUser {
-    pub fn find_by_tenant(pool: &Pool, tenant_id: Uuid) -> Result<Vec<Self>, TenetError> {
-        let mut connection = database::connection(pool)?;
-        let users = users::table
+    pub async fn find_by_tenant(
+        pool: &Pool,
+        tenant_id: Uuid,
+        page: Option<Page>,
+    ) -> Result<Vec<Self>, TenetError> {
+        let (limit, offset) = Page::bounds(page);
+        let mut connection = database::connection(pool).await?;
+        let rows = users::table
             .filter(users::db_tenant_id.eq(tenant_id))
-            .load(&mut connection)?;
-        Ok(users)
+            .order((users::created_at, users::id))
+            .limit(limit)
+            .offset(offset)
+            .load(&mut *connection)
+            .await?;
+        Ok(rows)
     }
 
-    pub fn find(pool: &Pool, tenant_id: uuid::Uuid, user_id: Uuid) -> Result<Self, TenetError> {
-        let mut connection = database::connection(pool)?;
+    pub async fn find(
+        pool: &Pool,
+        tenant_id: uuid::Uuid,
+        user_id: Uuid,
+    ) -> Result<Self, TenetError> {
+        let mut connection = database::connection(pool).await?;
         let user = users::table
             .filter(users::id.eq(user_id))
             .filter(users::db_tenant_id.eq(tenant_id))
-            .first(&mut connection)?;
+            .first(&mut *connection)
+            .await?;
         Ok(user)
     }
 
     /// The accounts with this address, at most one per tenant.
-    pub fn find_all_by_email(pool: &Pool, email: String) -> Result<Vec<Self>, TenetError> {
+    pub async fn find_all_by_email(pool: &Pool, email: String) -> Result<Vec<Self>, TenetError> {
         let email = normalize_email(&email);
-        let mut connection = database::connection(pool)?;
+        let mut connection = database::connection(pool).await?;
         let users = users::table
             .filter(users::email.eq(email))
-            .load(&mut connection)?;
+            .load(&mut *connection)
+            .await?;
         Ok(users)
     }
 
-    pub fn find_by_tenant_and_email(
+    pub async fn find_by_tenant_and_email(
         pool: &Pool,
         tenant_id: uuid::Uuid,
         email: String,
     ) -> Result<Self, TenetError> {
         let email = normalize_email(&email);
-        let mut connection = database::connection(pool)?;
+        let mut connection = database::connection(pool).await?;
         let user = users::table
             .filter(users::db_tenant_id.eq(tenant_id))
             .filter(users::email.eq(email))
-            .first(&mut connection)?;
+            .first(&mut *connection)
+            .await?;
         Ok(user)
     }
 
-    pub fn create(pool: &Pool, user: DbUserMessage) -> Result<Self, TenetError> {
-        let mut connection = database::connection(pool)?;
+    pub async fn create(pool: &Pool, user: DbUserMessage) -> Result<Self, TenetError> {
+        let mut connection = database::connection(pool).await?;
 
         let mut new_user = DbUser::from(user);
-        new_user.hash_password()?;
+        new_user.password = hash_async(new_user.password).await?;
 
         let db_user = diesel::insert_into(users::table)
             .values(new_user)
-            .get_result(&mut connection)?;
+            .get_result(&mut *connection)
+            .await?;
         Ok(db_user)
     }
 
     /// Marks the e-mail address of a user of the given tenant as verified.
-    pub fn set_verified(pool: &Pool, tenant_id: Uuid, id: Uuid) -> Result<(), TenetError> {
-        let mut connection = database::connection(pool)?;
+    pub async fn set_verified(pool: &Pool, tenant_id: Uuid, id: Uuid) -> Result<(), TenetError> {
+        let mut connection = database::connection(pool).await?;
 
         let affected = diesel::update(users::table)
             .filter(users::id.eq(id))
             .filter(users::db_tenant_id.eq(tenant_id))
             .set(users::email_verified.eq(true))
-            .execute(&mut connection)?;
+            .execute(&mut *connection)
+            .await?;
         require_affected(affected)
     }
 
     /// Replaces the password of a user of the given tenant.
-    pub fn set_password(
+    pub async fn set_password(
         pool: &Pool,
         tenant_id: Uuid,
         id: Uuid,
         password: &str,
     ) -> Result<(), TenetError> {
-        let hashed = hash(password)?;
-        let mut connection = database::connection(pool)?;
+        let hashed = hash_async(password.to_string()).await?;
+        let mut connection = database::connection(pool).await?;
 
         let affected = diesel::update(users::table)
             .filter(users::id.eq(id))
             .filter(users::db_tenant_id.eq(tenant_id))
             .set(users::password.eq(hashed))
-            .execute(&mut connection)?;
+            .execute(&mut *connection)
+            .await?;
         require_affected(affected)
     }
 
-    pub fn set_full_name(
+    pub async fn set_full_name(
         pool: &Pool,
         tenant_id: Uuid,
         id: Uuid,
         full_name: &str,
     ) -> Result<Self, TenetError> {
-        let mut connection = database::connection(pool)?;
+        let mut connection = database::connection(pool).await?;
 
         let user = diesel::update(users::table)
             .filter(users::id.eq(id))
             .filter(users::db_tenant_id.eq(tenant_id))
             .set(users::full_name.eq(full_name))
-            .get_result(&mut connection)?;
+            .get_result(&mut *connection)
+            .await?;
         Ok(user)
     }
 
     /// Changes the address, which is then no longer verified. Setting the
     /// current address again keeps the verification.
-    pub fn set_email(
+    pub async fn set_email(
         pool: &Pool,
         tenant_id: Uuid,
         id: Uuid,
         email: &str,
     ) -> Result<Self, TenetError> {
-        let mut connection = database::connection(pool)?;
+        let mut connection = database::connection(pool).await?;
 
         let changed = diesel::update(users::table)
             .filter(users::id.eq(id))
             .filter(users::db_tenant_id.eq(tenant_id))
             .filter(users::email.ne(email))
             .set((users::email.eq(email), users::email_verified.eq(false)))
-            .get_result(&mut connection)
+            .get_result(&mut *connection)
+            .await
             .optional()?;
         match changed {
             Some(user) => Ok(user),
-            None => Self::find(pool, tenant_id, id),
+            None => {
+                // Release the connection before asking the pool for one.
+                drop(connection);
+                Self::find(pool, tenant_id, id).await
+            }
         }
     }
 
     /// Deletes a user of the given tenant.
-    pub fn delete(pool: &Pool, tenant_id: Uuid, id: Uuid) -> Result<(), TenetError> {
-        let mut connection = database::connection(pool)?;
+    pub async fn delete(pool: &Pool, tenant_id: Uuid, id: Uuid) -> Result<(), TenetError> {
+        let mut connection = database::connection(pool).await?;
 
         let affected = diesel::delete(
             users::table
                 .filter(users::id.eq(id))
                 .filter(users::db_tenant_id.eq(tenant_id)),
         )
-        .execute(&mut connection)?;
+        .execute(&mut *connection)
+        .await?;
         require_affected(affected)
-    }
-
-    fn hash_password(&mut self) -> Result<(), TenetError> {
-        self.password = hash(&self.password)?;
-        Ok(())
     }
 
     /// Whether the stored hash was made with other than the current parameters.
@@ -214,23 +241,26 @@ impl DbUser {
 
     /// Replaces the stored hash with one using the current parameters. Does
     /// nothing if the password was changed since this record was read.
-    pub fn rehash(&self, pool: &Pool, password: &str) -> Result<(), TenetError> {
-        let mut connection = database::connection(pool)?;
+    pub async fn rehash(&self, pool: &Pool, password: &str) -> Result<(), TenetError> {
+        let hashed = hash_async(password.to_string()).await?;
+        let mut connection = database::connection(pool).await?;
         diesel::update(users::table)
             .filter(users::id.eq(self.id))
             .filter(users::password.eq(&self.password))
-            .set(users::password.eq(hash(password)?))
-            .execute(&mut connection)?;
+            .set(users::password.eq(hashed))
+            .execute(&mut *connection)
+            .await?;
         Ok(())
     }
 
     /// Costs about as much as [`DbUser::verify_password`], without a user.
-    pub fn spend_verification_time(password: &str) -> Result<(), TenetError> {
-        std::hint::black_box(hash(password)?);
+    pub async fn spend_verification_time(password: &str) -> Result<(), TenetError> {
+        std::hint::black_box(hash_async(password.to_string()).await?);
         Ok(())
     }
 
-    pub fn verify_password(&self, password: &str) -> Result<bool, TenetError> {
-        Ok(argon2::verify_encoded(&self.password, password.as_bytes())?)
+    pub async fn verify_password(&self, password: &str) -> Result<bool, TenetError> {
+        let (hash, password) = (self.password.clone(), password.to_string());
+        database::blocking(move || Ok(argon2::verify_encoded(&hash, password.as_bytes())?)).await
     }
 }
