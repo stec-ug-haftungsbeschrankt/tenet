@@ -51,6 +51,7 @@
   ([#19]).
 - The published crate contains only sources, migrations and documentation; `.env`
   and the outdated `test.json` are removed from the repository ([#37]).
+- `cargo audit` runs in CI; the accepted advisories are documented ([#38]).
 
 ### Added
 
@@ -73,6 +74,7 @@
 [#23]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/23
 [#17]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/17
 [#37]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/37
+[#38]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/38
 
 ## 0.4.0
 

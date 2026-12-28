@@ -155,6 +155,17 @@ cargo test --doc
 
 The minimum supported Rust version is 1.95.
 
+## Dependency advisories
+
+CI runs `cargo audit` on every change and weekly. Vulnerabilities fail the build.
+Two "unmaintained" warnings are accepted:
+
+- `chrono` (RUSTSEC-2026-0543): no known vulnerability. It is part of the public
+  API and of diesel's type mapping, so replacing it would break every user.
+  Revisit when diesel supports a successor such as `jiff`.
+- `astral-tokio-tar` (RUSTSEC-2026-0440): only used by the tests, through
+  testcontainers.
+
 ## Releasing
 
 A push to `master` only runs the tests. To release, set the version in
