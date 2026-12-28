@@ -59,6 +59,10 @@
 - `Tenant::change_password`, `reset_password`, `update_user_profile`,
   `change_email`, `set_role`, `update_storage` and `update_application` ([#23]).
 
+### Changed
+
+- Documented that Tenet needs its own database ([#32]).
+
 [#22]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/22
 [#31]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/31
 [#20]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/20
@@ -75,6 +79,7 @@
 [#17]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/17
 [#37]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/37
 [#38]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/38
+[#32]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/32
 
 ## 0.4.0
 

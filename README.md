@@ -87,6 +87,18 @@ checks the password.
 A user has at most one role per application. `Tenant::has_role` checks it;
 `Administrator` includes `User`.
 
+## Database
+
+**Give Tenet a database of its own.** It creates the tables `tenants`, `users`,
+`storages`, `applications` and `roles` in the default schema and records its
+migrations in diesel's `__diesel_schema_migrations`. In a database shared with
+an application that has tables of those names, or diesel migrations of its own,
+startup fails or migrations are silently skipped.
+
+The role used to connect needs to create tables, functions and triggers, and the
+`uuid-ossp` extension (on PostgreSQL 13 and later, `CREATE` on the database is
+enough; the PostgreSQL contrib package must be installed).
+
 ## Secrets at rest
 
 Storage connection strings usually contain credentials. They are encrypted with
