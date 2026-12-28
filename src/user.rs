@@ -11,7 +11,6 @@ use crate::{TenetError, encryption_modes::EncryptionModes, postgresql::dbuser::D
 #[derive(Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize)]
 pub struct User {
     pub id: uuid::Uuid,
-    pub username: String,
     pub encryption_mode: EncryptionModes,
     pub email: String,
     pub email_verified: bool,
@@ -33,7 +32,6 @@ impl TryFrom<&DbUser> for User {
         })?;
         Ok(User {
             id: value.id,
-            username: value.email.clone(), // We do not have a concept of username at the moment, we just use email
             encryption_mode,
             email: value.email.clone(),
             email_verified: value.email_verified,

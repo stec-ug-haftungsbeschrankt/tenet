@@ -12,6 +12,7 @@ use crate::{
         dbuser::{DbUser, DbUserMessage},
     },
     user::{NewUser, User},
+    validation,
 };
 
 #[derive(Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize)]
@@ -70,13 +71,23 @@ impl Tenant {
     }
 
     /// Creates a user in this tenant and stores the Argon2 hash of its password.
+    ///
+    /// The e-mail address is stored trimmed and in lower case.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::Validation`] for an implausible e-mail address, an
+    /// empty name or a password outside [`crate::MIN_PASSWORD_LENGTH`] to
+    /// [`crate::MAX_PASSWORD_LENGTH`], and [`TenetError::AlreadyExists`] if the
+    /// address is taken.
     pub fn add_user(&self, user: &NewUser) -> Result<User, TenetError> {
+        validation::password(&user.password)?;
         let user_message = DbUserMessage {
-            email: user.email.clone(),
+            email: validation::email(&user.email)?,
             email_verified: user.email_verified,
             password: user.password.clone(),
             encryption_mode: user.encryption_mode.to_string(),
-            full_name: user.full_name.clone(),
+            full_name: validation::not_blank("full name", &user.full_name)?,
             db_tenant_id: Some(self.id),
         };
         let created_user = DbUser::create(self.pool()?, user_message)?;
@@ -132,6 +143,10 @@ impl Tenant {
         password: String,
     ) -> Result<Option<User>, TenetError> {
         let pool = self.pool()?;
+        // Cannot be anyone's password; do not spend time hashing it.
+        if password.len() > validation::MAX_PASSWORD_LENGTH {
+            return Ok(None);
+        }
         let user = match DbUser::find_by_tenant_and_email(pool, self.id, username) {
             Ok(user) => user,
             Err(TenetError::NotFoundError) => {

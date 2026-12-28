@@ -44,6 +44,10 @@ pub enum TenetError {
     #[error("Not connected to a database")]
     NotConnected,
 
+    /// The input was rejected
+    #[error("Invalid input: {0}")]
+    Validation(String),
+
     /// The record cannot be deleted because other records still use it
     #[error("Still in use")]
     InUse,
