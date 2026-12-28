@@ -10,6 +10,7 @@ use super::dbtenant::DbTenant;
 use super::{database, require_affected};
 use crate::TenetError;
 use crate::schema::users;
+use crate::validation::normalize_email;
 
 pub struct DbUserMessage {
     pub email: String,
@@ -84,6 +85,7 @@ impl DbUser {
     }
 
     pub fn find_by_email(pool: &Pool, email: String) -> Result<Self, TenetError> {
+        let email = normalize_email(&email);
         let mut connection = database::connection(pool)?;
         let user = users::table
             .filter(users::email.eq(email))
@@ -96,6 +98,7 @@ impl DbUser {
         tenant_id: uuid::Uuid,
         email: String,
     ) -> Result<Self, TenetError> {
+        let email = normalize_email(&email);
         let mut connection = database::connection(pool)?;
         let user = users::table
             .filter(users::db_tenant_id.eq(tenant_id))

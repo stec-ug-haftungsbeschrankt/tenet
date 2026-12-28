@@ -21,6 +21,12 @@
   missing rows as `NotFoundError` and includes the cause in its message ([#31]).
 - `Tenant::authenticate_user` returns `Result<Option<User>, TenetError>`, so a
   database failure is no longer reported as wrong credentials ([#19]).
+- `User::username` is removed; it always equalled `email` ([#29]).
+- Invalid input returns the new `Validation` error: e-mail addresses must be
+  plausible, names and tenant titles non-empty, passwords 8 characters to 128
+  bytes long. E-mail addresses are stored in lower case and compared without
+  regard to case. The migration stops if existing addresses differ only in case;
+  find them with `SELECT lower(btrim(email)) FROM users GROUP BY 1 HAVING count(*) > 1;` ([#29]).
 
 ### Security
 
@@ -42,6 +48,7 @@
 [#26]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/26
 [#18]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/18
 [#19]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/19
+[#29]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/29
 
 ## 0.4.0
 

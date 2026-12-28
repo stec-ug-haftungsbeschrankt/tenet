@@ -38,6 +38,7 @@ mod storage;
 pub mod storage_type;
 mod tenant;
 mod user;
+mod validation;
 
 mod postgresql;
 mod schema;
@@ -56,6 +57,7 @@ pub use role::*;
 pub use storage::*;
 pub use tenant::*;
 pub use user::*;
+pub use validation::{MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH};
 
 /// Default database URL used when no connection string is provided.
 pub static DEFAULT_DATABASE_URL: &str = "postgres://postgres:@localhost/stec_tenet";
@@ -251,6 +253,7 @@ impl Tenet {
         tenant_id: uuid::Uuid,
         title: String,
     ) -> Result<Tenant, TenetError> {
+        let title = validation::not_blank("title", &title)?;
         let tenant_message = DbTenantMessage { title };
 
         let updated_tenant = DbTenant::update(&self.pool, tenant_id, tenant_message)?;
@@ -281,6 +284,7 @@ impl Tenet {
     /// let tenant = tenet.create_tenant("My Company".to_string()).unwrap();
     /// ```
     pub fn create_tenant(&self, title: String) -> Result<Tenant, TenetError> {
+        let title = validation::not_blank("title", &title)?;
         let tenant_message = DbTenantMessage { title };
         let created_tenant = DbTenant::create(&self.pool, tenant_message)?;
 
@@ -481,7 +485,6 @@ mod tests {
 
             let created_user = tenant.add_user(&user).unwrap();
 
-            assert_eq!(user.email, created_user.username);
             assert_eq!(user.full_name, created_user.full_name);
             assert_eq!(user.encryption_mode, created_user.encryption_mode);
             assert_eq!(user.email, created_user.email);
@@ -964,5 +967,40 @@ mod tests {
                 "password"
             ))));
         }
+    }
+
+    #[test]
+    fn input_is_validated_and_email_case_ignored_test() {
+        test_harness(|connection_string| {
+            let tenet = Tenet::new(connection_string);
+            fn rejected<T>(result: Result<T, TenetError>) -> bool {
+                matches!(result, Err(TenetError::Validation(_)))
+            }
+            assert!(rejected(tenet.create_tenant(" ".to_string())));
+            let tenant = tenet.create_tenant("a".to_string()).unwrap();
+            assert!(rejected(tenet.set_tenant_title(tenant.id, String::new())));
+
+            for (email, name, password) in [
+                ("", "A", "password"),
+                ("a@x.de", " ", "password"),
+                ("a@x.de", "A", ""),
+            ] {
+                assert!(rejected(
+                    tenant.add_user(&NewUser::new(email, name, password))
+                ));
+            }
+
+            let user = tenant
+                .add_user(&NewUser::new(" A@X.de ", "A", "password"))
+                .unwrap();
+            assert_eq!("a@x.de", user.email);
+            assert!(matches!(
+                tenant.add_user(&NewUser::new("a@x.DE", "B", "password")),
+                Err(TenetError::AlreadyExists(_))
+            ));
+            assert!(tenant.contains_username("A@x.de".to_string()).unwrap());
+            let login = tenant.authenticate_user("A@X.DE".to_string(), "password".to_string());
+            assert!(login.unwrap().is_some());
+        });
     }
 }
