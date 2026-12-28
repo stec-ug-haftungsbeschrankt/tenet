@@ -122,9 +122,10 @@ A user has at most one role per application. `Tenant::has_role` checks it;
 ## Database
 
 **Give Tenet a database of its own.** It creates the tables `tenants`, `users`,
-`storages`, `applications` and `roles` in the default schema and records its
-migrations in diesel's `__diesel_schema_migrations`. In a database shared with
-an application that has tables of those names, or diesel migrations of its own,
+`storages`, `applications`, `roles`, `user_tokens`, `sessions`, `totp`,
+`recovery_codes`, `passkeys` and `webauthn_states` in the default schema and
+records its migrations in diesel's `__diesel_schema_migrations`. In a database
+shared with an application that has tables of those names, or diesel migrations of its own,
 startup fails or migrations are silently skipped.
 
 The role used to connect needs to create tables, functions and triggers, and the
@@ -234,14 +235,7 @@ TENET_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432 cargo nextes
 
 CI fails if line coverage drops below 80 %.
 
-Before opening a pull request, run what CI checks:
-
-```bash
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo nextest run
-cargo test --doc
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md) for what CI checks before a merge.
 
 The minimum supported Rust version is 1.95.
 
