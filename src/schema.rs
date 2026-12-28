@@ -7,7 +7,7 @@ diesel::table! {
         storage_id -> Nullable<Uuid>,
         created_at -> Timestamp,
         updated_at -> Nullable<Timestamp>,
-        db_tenant_id -> Nullable<Uuid>,
+        db_tenant_id -> Uuid,
     }
 }
 
@@ -15,11 +15,11 @@ diesel::table! {
     roles (id) {
         id -> Uuid,
         role_type -> Text,
-        user_id -> Nullable<Uuid>,
-        application_id -> Nullable<Uuid>,
+        user_id -> Uuid,
+        application_id -> Uuid,
         created_at -> Timestamp,
         updated_at -> Nullable<Timestamp>,
-        db_tenant_id -> Nullable<Uuid>,
+        db_tenant_id -> Uuid,
     }
 }
 
@@ -33,7 +33,7 @@ diesel::table! {
         table_prefix -> Nullable<Text>,
         created_at -> Timestamp,
         updated_at -> Nullable<Timestamp>,
-        db_tenant_id -> Nullable<Uuid>,
+        db_tenant_id -> Uuid,
     }
 }
 
@@ -56,7 +56,7 @@ diesel::table! {
         full_name -> Text,
         created_at -> Timestamp,
         updated_at -> Nullable<Timestamp>,
-        db_tenant_id -> Nullable<Uuid>,
+        db_tenant_id -> Uuid,
     }
 }
 

@@ -27,6 +27,11 @@
   bytes long. E-mail addresses are stored in lower case and compared without
   regard to case. The migration stops if existing addresses differ only in case;
   find them with `SELECT lower(btrim(email)) FROM users GROUP BY 1 HAVING count(*) > 1;` ([#29]).
+- A user has at most one role per application. `Role::user_id`,
+  `Role::application_id` and `db_tenant_id` of all types are no longer `Option`s.
+  The migration stops, without changing anything, if rows lack a tenant or
+  reference or if duplicate assignments exist; find the latter with
+  `SELECT user_id, application_id FROM roles GROUP BY 1, 2 HAVING count(*) > 1;` ([#30]).
 
 ### Security
 
@@ -49,6 +54,7 @@
 [#18]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/18
 [#19]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/19
 [#29]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/29
+[#30]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/30
 
 ## 0.4.0
 

@@ -15,9 +15,9 @@ use crate::schema::roles;
 #[diesel(table_name = roles)]
 pub struct DbRoleMessage {
     pub role_type: String,
-    pub user_id: Option<uuid::Uuid>,
-    pub application_id: Option<uuid::Uuid>,
-    pub db_tenant_id: Option<uuid::Uuid>,
+    pub user_id: uuid::Uuid,
+    pub application_id: uuid::Uuid,
+    pub db_tenant_id: uuid::Uuid,
 }
 
 #[derive(
@@ -28,11 +28,11 @@ pub struct DbRoleMessage {
 pub struct DbRole {
     pub id: uuid::Uuid,
     pub role_type: String,
-    pub user_id: Option<uuid::Uuid>,
-    pub application_id: Option<uuid::Uuid>,
+    pub user_id: uuid::Uuid,
+    pub application_id: uuid::Uuid,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub db_tenant_id: Option<uuid::Uuid>,
+    pub db_tenant_id: uuid::Uuid,
 }
 
 impl From<DbRoleMessage> for DbRole {
@@ -100,7 +100,7 @@ impl DbRole {
         mut role: DbRoleMessage,
     ) -> Result<Self, TenetError> {
         let mut connection = database::connection(pool)?;
-        role.db_tenant_id = Some(tenant_id);
+        role.db_tenant_id = tenant_id;
 
         diesel::update(roles::table)
             .filter(roles::id.eq(id))

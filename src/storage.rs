@@ -14,7 +14,7 @@ pub struct Storage {
     pub table_prefix: Option<String>,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub db_tenant_id: Option<uuid::Uuid>,
+    pub db_tenant_id: uuid::Uuid,
 }
 
 impl TryFrom<&DbStorage> for Storage {
@@ -49,7 +49,7 @@ impl Storage {
             table_prefix: None,
             created_at: Utc::now().naive_utc(),
             updated_at: None,
-            db_tenant_id: Some(tenant_id),
+            db_tenant_id: tenant_id,
         }
     }
 
@@ -63,7 +63,7 @@ impl Storage {
             table_prefix: None,
             created_at: Utc::now().naive_utc(),
             updated_at: None,
-            db_tenant_id: Some(tenant_id),
+            db_tenant_id: tenant_id,
         }
     }
 
@@ -80,7 +80,7 @@ impl Storage {
             table_prefix: None,
             created_at: Utc::now().naive_utc(),
             updated_at: None,
-            db_tenant_id: Some(tenant_id),
+            db_tenant_id: tenant_id,
         }
     }
 
@@ -98,7 +98,7 @@ impl Storage {
             table_prefix: None,
             created_at: Utc::now().naive_utc(),
             updated_at: None,
-            db_tenant_id: Some(tenant_id),
+            db_tenant_id: tenant_id,
         }
     }
 
@@ -116,7 +116,7 @@ impl Storage {
             table_prefix: Some(table_prefix.into()),
             created_at: Utc::now().naive_utc(),
             updated_at: None,
-            db_tenant_id: Some(tenant_id),
+            db_tenant_id: tenant_id,
         }
     }
 }

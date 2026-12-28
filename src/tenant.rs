@@ -88,7 +88,7 @@ impl Tenant {
             password: user.password.clone(),
             encryption_mode: user.encryption_mode.to_string(),
             full_name: validation::not_blank("full name", &user.full_name)?,
-            db_tenant_id: Some(self.id),
+            db_tenant_id: self.id,
         };
         let created_user = DbUser::create(self.pool()?, user_message)?;
 
@@ -199,7 +199,7 @@ impl Tenant {
         let application_message = DbApplicationMessage {
             application_type: application.application_type.to_string(),
             storage_id: application.storage_id,
-            db_tenant_id: Some(self.id),
+            db_tenant_id: self.id,
         };
         let created_application = DbApplication::create(self.pool()?, application_message)?;
 
@@ -236,7 +236,7 @@ impl Tenant {
             connection_string: storage.connection_string.clone(),
             schema: storage.schema.clone(),
             table_prefix: storage.table_prefix.clone(),
-            db_tenant_id: Some(self.id),
+            db_tenant_id: self.id,
         };
         let created_storage = DbStorage::create(self.pool()?, storage_message)?;
 
@@ -271,20 +271,17 @@ impl Tenant {
     /// # Errors
     ///
     /// Returns [`TenetError::NotFoundError`] if `user_id` or `application_id`
-    /// does not belong to this tenant.
+    /// does not belong to this tenant, and [`TenetError::AlreadyExists`] if the
+    /// user already has a role for the application.
     pub fn add_role(&self, role: &Role) -> Result<Role, TenetError> {
-        if let Some(user_id) = role.user_id {
-            DbUser::find(self.pool()?, self.id, user_id)?;
-        }
-        if let Some(application_id) = role.application_id {
-            DbApplication::find(self.pool()?, self.id, application_id)?;
-        }
+        DbUser::find(self.pool()?, self.id, role.user_id)?;
+        DbApplication::find(self.pool()?, self.id, role.application_id)?;
 
         let role_message = DbRoleMessage {
             role_type: role.role_type.to_string(),
             user_id: role.user_id,
             application_id: role.application_id,
-            db_tenant_id: Some(self.id),
+            db_tenant_id: self.id,
         };
         let created_role = DbRole::create(self.pool()?, role_message)?;
 

@@ -13,7 +13,7 @@ pub struct Application {
     pub storage_id: Option<uuid::Uuid>,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub db_tenant_id: Option<uuid::Uuid>,
+    pub db_tenant_id: uuid::Uuid,
 }
 
 impl TryFrom<&DbApplication> for Application {
@@ -50,7 +50,7 @@ impl Application {
             storage_id: Some(storage_id),
             created_at: Utc::now().naive_utc(),
             updated_at: None,
-            db_tenant_id: Some(tenant_id),
+            db_tenant_id: tenant_id,
         }
     }
 }

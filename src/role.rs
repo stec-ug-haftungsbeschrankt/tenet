@@ -8,11 +8,11 @@ use crate::{TenetError, postgresql::dbrole::DbRole, role_type::RoleType};
 pub struct Role {
     pub id: uuid::Uuid,
     pub role_type: RoleType,
-    pub user_id: Option<uuid::Uuid>,
-    pub application_id: Option<uuid::Uuid>,
+    pub user_id: uuid::Uuid,
+    pub application_id: uuid::Uuid,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub db_tenant_id: Option<uuid::Uuid>,
+    pub db_tenant_id: uuid::Uuid,
 }
 
 impl TryFrom<&DbRole> for Role {
@@ -43,12 +43,12 @@ impl Role {
     ) -> Self {
         Role {
             id: uuid::Uuid::new_v4(),
-            user_id: Some(user_id),
-            application_id: Some(application_id),
+            user_id,
+            application_id,
             role_type,
             created_at: Utc::now().naive_utc(),
             updated_at: None,
-            db_tenant_id: Some(tenant_id),
+            db_tenant_id: tenant_id,
         }
     }
 }
