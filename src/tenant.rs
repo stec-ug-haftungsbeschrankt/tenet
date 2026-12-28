@@ -1,7 +1,7 @@
 use chrono::{NaiveDateTime, Utc};
 
 use crate::{
-    Application, EncryptionKey, Page, Role, Storage,
+    Application, EncryptionKey, LockoutPolicy, Page, Role, Storage,
     error::TenetError,
     postgresql::database::Pool,
     postgresql::{
@@ -11,7 +11,9 @@ use crate::{
         dbtenant::DbTenant,
         dbuser::{DbUser, DbUserMessage},
     },
+    postgresql::{dbsession, dbtoken},
     role_type::RoleType,
+    token,
     user::{NewUser, User},
     validation,
 };
@@ -26,10 +28,17 @@ pub struct Tenant {
     pub(crate) pool: Option<Pool>,
     #[serde(skip)]
     pub(crate) key: Option<EncryptionKey>,
+    #[serde(skip)]
+    pub(crate) lockout: Option<LockoutPolicy>,
 }
 
 impl Tenant {
-    pub(crate) fn from_db(value: &DbTenant, pool: Pool, key: Option<EncryptionKey>) -> Self {
+    pub(crate) fn from_db(
+        value: &DbTenant,
+        pool: Pool,
+        key: Option<EncryptionKey>,
+        lockout: Option<LockoutPolicy>,
+    ) -> Self {
         Tenant {
             id: value.id,
             title: value.title.clone(),
@@ -37,6 +46,7 @@ impl Tenant {
             updated_at: value.updated_at,
             pool: Some(pool),
             key,
+            lockout,
         }
     }
 }
@@ -61,6 +71,7 @@ impl Tenant {
             updated_at: None,
             pool: None,
             key: None,
+            lockout: None,
         }
     }
 
@@ -144,8 +155,8 @@ impl Tenant {
     /// `None` for a wrong password as well as for an unknown user. Both take
     /// about the same time.
     ///
-    /// Attempts are not limited: the caller has to rate-limit this call, for
-    /// example per account and per source address.
+    /// Repeated failures lock the account, see [`LockoutPolicy`]; a locked or
+    /// disabled account yields `None`. Also rate-limit per source address.
     ///
     /// # Errors
     ///
@@ -172,7 +183,7 @@ impl Tenant {
             Err(error) => return Err(error),
         };
 
-        if !user.verify_password(&password).await? {
+        if !self.check_password(&user, &password).await? {
             return Ok(None);
         }
         // The login succeeded, so a failed upgrade must not reject it.
@@ -184,9 +195,29 @@ impl Tenant {
         User::try_from(&user).map(Some)
     }
 
+    /// Verifies the password and keeps count of failures. `false` for locked
+    /// and disabled accounts, after doing the same work as for others.
+    async fn check_password(&self, user: &DbUser, password: &str) -> Result<bool, TenetError> {
+        let verified = user.verify_password(password).await?;
+        if user.disabled || user.is_locked() {
+            return Ok(false);
+        }
+        let Some(policy) = self.lockout else {
+            return Ok(verified);
+        };
+        if !verified {
+            let max = i32::try_from(policy.max_attempts).unwrap_or(i32::MAX);
+            let until = token::expiry(policy.duration)?;
+            DbUser::record_failure(self.pool()?, user.id, max, until).await?;
+        } else if user.failed_logins > 0 || user.locked_until.is_some() {
+            DbUser::clear_failures(self.pool()?, self.id, user.id).await?;
+        }
+        Ok(verified)
+    }
+
     /// Changes the password of a user who knows the current one.
     ///
-    /// Attempts are not limited, see [`Tenant::authenticate_user`].
+    /// Failures count towards the lockout, and success ends all sessions.
     ///
     /// # Errors
     ///
@@ -200,7 +231,8 @@ impl Tenant {
         new: &str,
     ) -> Result<(), TenetError> {
         let user = DbUser::find(self.pool()?, self.id, user_id).await?;
-        if current.len() > validation::MAX_PASSWORD_LENGTH || !user.verify_password(current).await?
+        if current.len() > validation::MAX_PASSWORD_LENGTH
+            || !self.check_password(&user, current).await?
         {
             return Err(TenetError::InvalidCredentials);
         }
@@ -215,7 +247,11 @@ impl Tenant {
     /// Like [`Tenant::change_password`].
     pub async fn reset_password(&self, user_id: uuid::Uuid, new: &str) -> Result<(), TenetError> {
         validation::password(new)?;
-        DbUser::set_password(self.pool()?, self.id, user_id, new).await
+        let pool = self.pool()?;
+        DbUser::set_password(pool, self.id, user_id, new).await?;
+        DbUser::clear_failures(pool, self.id, user_id).await?;
+        dbsession::delete_for_user(pool, self.id, user_id).await?;
+        dbtoken::delete_for_user(pool, user_id).await
     }
 
     /// Changes the profile (the full name) of a user.
@@ -237,6 +273,10 @@ impl Tenant {
     pub async fn change_email(&self, user_id: uuid::Uuid, email: &str) -> Result<User, TenetError> {
         let email = validation::email(email)?;
         let user = DbUser::set_email(self.pool()?, self.id, user_id, &email).await?;
+        if !user.email_verified {
+            // Tokens sent to the old address must not verify the new one.
+            dbtoken::delete_for_user(self.pool()?, user.id).await?;
+        }
         User::try_from(&user)
     }
 

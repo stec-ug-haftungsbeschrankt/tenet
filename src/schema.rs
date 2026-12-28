@@ -57,6 +57,32 @@ diesel::table! {
         created_at -> Timestamp,
         updated_at -> Nullable<Timestamp>,
         db_tenant_id -> Uuid,
+        disabled -> Bool,
+        failed_logins -> Int4,
+        locked_until -> Nullable<Timestamp>,
+    }
+}
+
+diesel::table! {
+    user_tokens (id) {
+        id -> Uuid,
+        purpose -> Text,
+        token_hash -> Bytea,
+        created_at -> Timestamp,
+        expires_at -> Timestamp,
+        user_id -> Uuid,
+        db_tenant_id -> Uuid,
+    }
+}
+
+diesel::table! {
+    sessions (id) {
+        id -> Uuid,
+        token_hash -> Bytea,
+        created_at -> Timestamp,
+        expires_at -> Timestamp,
+        user_id -> Uuid,
+        db_tenant_id -> Uuid,
     }
 }
 
