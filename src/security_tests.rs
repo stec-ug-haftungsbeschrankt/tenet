@@ -1,6 +1,9 @@
 //! Negative tests for issues #13 to #16.
 
-use diesel::{Connection, PgConnection, connection::SimpleConnection, migration::Migration};
+use diesel::{
+    Connection, ExpressionMethods, PgConnection, RunQueryDsl, connection::SimpleConnection,
+    migration::Migration,
+};
 use diesel_migrations::MigrationHarness;
 use uuid::Uuid;
 
@@ -12,8 +15,10 @@ use crate::{
         dbapplication::{DbApplication, DbApplicationMessage},
         dbrole::{DbRole, DbRoleMessage},
         dbstorage::{DbStorage, DbStorageMessage},
+        dbuser::DbUser,
     },
     role_type::RoleType,
+    schema::users,
     tests::test_harness,
 };
 
@@ -388,5 +393,40 @@ fn set_user_verified_verifies_user_test() {
                 .authenticate_user(a.user.email.clone(), PASSWORD.to_string())
                 .is_some()
         );
+    });
+}
+
+#[test]
+fn old_password_hashes_are_upgraded_on_login_test() {
+    test_harness(|url| {
+        let tenet = Tenet::new(url.clone());
+        let tenant = tenet.create_tenant("a".to_string()).unwrap();
+        let email = "x@example.com".to_string();
+        let user = tenant
+            .add_user(&NewUser::new(&email, "X", PASSWORD))
+            .unwrap();
+        let pool = tenant.pool().unwrap();
+        let stored = || DbUser::find(pool, tenant.id, user.id).unwrap().password;
+        assert!(stored().starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
+
+        let old = argon2::hash_encoded(
+            PASSWORD.as_bytes(),
+            b"0123456789abcdef",
+            &argon2::Config::original(),
+        )
+        .unwrap();
+        diesel::update(users::table)
+            .set(users::password.eq(&old))
+            .execute(&mut PgConnection::establish(&url).unwrap())
+            .unwrap();
+
+        let wrong = tenant.authenticate_user(email.clone(), "wrong".to_string());
+        assert!(wrong.is_none());
+        assert_eq!(old, stored());
+
+        let login = || tenant.authenticate_user(email.clone(), PASSWORD.to_string());
+        assert!(login().is_some());
+        assert!(stored().starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
+        assert!(login().is_some());
     });
 }

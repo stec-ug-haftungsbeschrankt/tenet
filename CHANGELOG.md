@@ -26,6 +26,8 @@
 - A `Tenant` created with `Tenant::new` or deserialized never opens a database
   connection (before, it used the `PG*` environment variables); its methods
   return `NotConnected` ([#26]).
+- Passwords are hashed with Argon2id (19 MiB). Existing hashes keep working and
+  are upgraded at the next successful login ([#18]).
 
 [#22]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/22
 [#31]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/31
@@ -34,6 +36,7 @@
 [#28]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/28
 [#25]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/25
 [#26]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/26
+[#18]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/18
 
 ## 0.4.0
 
