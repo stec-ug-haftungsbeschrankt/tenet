@@ -1,14 +1,14 @@
 //! Negative tests for issues #13 to #16.
 
 use diesel::{
-    Connection, ExpressionMethods, PgConnection, RunQueryDsl, connection::SimpleConnection,
-    migration::Migration,
+    Connection, ExpressionMethods, PgConnection, QueryDsl, RunQueryDsl,
+    connection::SimpleConnection, migration::Migration,
 };
 use diesel_migrations::MigrationHarness;
 use uuid::Uuid;
 
 use crate::{
-    Application, NewUser, Role, Storage, Tenant, Tenet, TenetError, User,
+    Application, EncryptionKey, NewUser, Role, Storage, Tenant, Tenet, TenetError, User,
     application_type::ApplicationType,
     postgresql::{
         database::MIGRATIONS,
@@ -18,7 +18,7 @@ use crate::{
         dbuser::DbUser,
     },
     role_type::RoleType,
-    schema::users,
+    schema::{storages, users},
     tests::test_harness,
 };
 
@@ -141,6 +141,7 @@ fn foreign_tenant_cannot_update_test() {
         };
         assert_not_found(DbStorage::update(
             b.pool().unwrap(),
+            None,
             b.id,
             a.storage.id,
             storage,
@@ -485,5 +486,68 @@ fn migration_stops_on_duplicate_role_assignments_test() {
             .batch_execute("DELETE FROM roles WHERE role_type = 'User';")
             .unwrap();
         Tenet::try_new(url).unwrap();
+    });
+}
+
+#[test]
+fn connection_strings_are_encrypted_and_never_printed_test() {
+    test_harness(|url| {
+        const SECRET: &str = "postgres://u:SECRET@h/d";
+        let key = || EncryptionKey::new([7; 32]);
+        let tenet = Tenet::try_new_with_key(url.clone(), key()).unwrap();
+        let tenant = tenet.create_tenant("a".to_string()).unwrap();
+        let input = Storage::new_postgresql_database(SECRET, tenant.id);
+        let stored = tenant.add_storage(&input).unwrap();
+
+        assert_eq!(Some(SECRET), stored.connection_string.as_deref());
+        for output in [
+            format!("{input:?}{stored:?}"),
+            serde_json::to_string(&stored).unwrap(),
+        ] {
+            assert!(!output.contains("SECRET"), "{output}");
+        }
+
+        let mut connection = PgConnection::establish(&url).unwrap();
+        let mut column = || {
+            storages::table
+                .select(storages::connection_string)
+                .first::<Option<String>>(&mut connection)
+                .unwrap()
+                .unwrap()
+        };
+        assert!(column().starts_with("enc:v1:") && !column().contains("SECRET"));
+
+        let updated = tenant.update_storage(&stored).unwrap();
+        assert_eq!(Some(SECRET), updated.connection_string.as_deref());
+        assert!(!column().contains("SECRET"));
+
+        let without_key = Tenet::new(url.clone()).get_tenant_by_id(tenant.id).unwrap();
+        assert!(matches!(
+            without_key.get_storages(),
+            Err(TenetError::EncryptionKeyRequired)
+        ));
+        assert!(matches!(
+            without_key.add_storage(&input),
+            Err(TenetError::EncryptionKeyRequired)
+        ));
+        let wrong_key = Tenet::try_new_with_key(url.clone(), EncryptionKey::new([8; 32]))
+            .unwrap()
+            .get_tenant_by_id(tenant.id)
+            .unwrap();
+        assert!(matches!(
+            wrong_key.get_storages(),
+            Err(TenetError::EncryptionError)
+        ));
+
+        // A value stored in plain text by an earlier version.
+        diesel::update(storages::table)
+            .set(storages::connection_string.eq(SECRET))
+            .execute(&mut PgConnection::establish(&url).unwrap())
+            .unwrap();
+        let tenet = Tenet::try_new_with_key(url.clone(), key()).unwrap();
+        assert!(column().starts_with("enc:v1:"));
+        let tenant = tenet.get_tenant_by_id(tenant.id).unwrap();
+        let loaded = tenant.get_storage_by_id(stored.id).unwrap();
+        assert_eq!(Some(SECRET), loaded.connection_string.as_deref());
     });
 }

@@ -44,6 +44,14 @@ pub enum TenetError {
     #[error("Not connected to a database")]
     NotConnected,
 
+    /// A connection string was to be written or read without an encryption key
+    #[error("An encryption key is required for storage connection strings")]
+    EncryptionKeyRequired,
+
+    /// A stored secret could not be encrypted or decrypted, e.g. wrong key
+    #[error("Encryption or decryption failed")]
+    EncryptionError,
+
     /// The given current password is wrong
     #[error("Invalid credentials")]
     InvalidCredentials,

@@ -87,6 +87,24 @@ checks the password.
 A user has at most one role per application. `Tenant::has_role` checks it;
 `Administrator` includes `User`.
 
+## Secrets at rest
+
+Storage connection strings usually contain credentials. They are encrypted with
+XChaCha20-Poly1305 before they reach the database, bound to their record, and
+need a key:
+
+```rust,no_run
+use stec_tenet::{EncryptionKey, Tenet};
+
+let key = EncryptionKey::from_hex(&std::env::var("TENET_KEY").unwrap()).unwrap();
+let tenet = Tenet::try_new_with_key("postgres://localhost/tenet".to_string(), key).unwrap();
+```
+
+Generate a key with `openssl rand -hex 32` and keep it in a secret manager, apart
+from the database and its backups. A lost key cannot be recovered. Key rotation
+is not supported yet. `Debug` output and serialized values never contain the
+connection string. Passwords are only stored as Argon2id hashes.
+
 ## Tenant isolation
 
 All reads and writes through a `Tenant` handle are limited to that tenant:

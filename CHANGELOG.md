@@ -35,6 +35,9 @@
 - E-mail addresses are unique per tenant instead of globally.
   `Tenet::get_tenant_by_username` and `get_tenant_id_by_username` are replaced
   by `get_tenants_by_email` ([#34]).
+- Storage connection strings are stored encrypted and need a key, see
+  `Tenet::try_new_with_key`; plaintext values are encrypted on the first start
+  with a key. `Storage` no longer serializes `connection_string` ([#17]).
 
 ### Security
 
@@ -66,6 +69,7 @@
 [#30]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/30
 [#34]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/34
 [#23]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/23
+[#17]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/17
 
 ## 0.4.0
 
