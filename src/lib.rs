@@ -30,6 +30,7 @@
 
 mod application;
 pub mod application_type;
+mod encryption;
 pub mod encryption_modes;
 mod error;
 mod role;
@@ -46,12 +47,14 @@ mod schema;
 use log::info;
 use postgresql::{
     database::Pool,
+    dbstorage::DbStorage,
     dbtenant::{DbTenant, DbTenantMessage},
     dbuser::DbUser,
 };
 use uuid::Uuid;
 
 pub use application::*;
+pub use encryption::EncryptionKey;
 pub use error::*;
 pub use role::*;
 pub use storage::*;
@@ -86,6 +89,7 @@ pub static DEFAULT_DATABASE_URL: &str = "postgres://postgres:@localhost/stec_ten
 #[derive(Debug, Clone)]
 pub struct Tenet {
     pool: Pool,
+    key: Option<EncryptionKey>,
 }
 
 impl Tenet {
@@ -149,7 +153,28 @@ impl Tenet {
 
         let pool = postgresql::database::build_pool(&database_url)?;
 
-        Ok(Tenet { pool })
+        Ok(Tenet { pool, key: None })
+    }
+
+    /// Like [`Tenet::try_new`], with the key that protects storage connection
+    /// strings. A key is required to store or read them. Connection strings
+    /// that an earlier version stored in plain text are encrypted now.
+    ///
+    /// # Errors
+    ///
+    /// Like [`Tenet::try_new`].
+    pub fn try_new_with_key(
+        connection_string: String,
+        key: EncryptionKey,
+    ) -> Result<Self, TenetError> {
+        let mut tenet = Self::try_new(connection_string)?;
+        DbStorage::encrypt_plaintext(&tenet.pool, &key)?;
+        tenet.key = Some(key);
+        Ok(tenet)
+    }
+
+    fn handle(&self, tenant: &DbTenant) -> Tenant {
+        Tenant::from_db(tenant, self.pool.clone(), self.key.clone())
     }
 
     /// Returns a list of all tenant IDs.
@@ -209,7 +234,7 @@ impl Tenet {
     /// `TenetError` if the database cannot be queried.
     pub fn get_tenant_by_id(&self, tenant_id: uuid::Uuid) -> Result<Tenant, TenetError> {
         let db_tenant = DbTenant::find(&self.pool, tenant_id)?;
-        Ok(Tenant::from_db(&db_tenant, self.pool.clone()))
+        Ok(self.handle(&db_tenant))
     }
 
     /// Updates the title of a tenant.
@@ -236,7 +261,7 @@ impl Tenet {
 
         let updated_tenant = DbTenant::update(&self.pool, tenant_id, tenant_message)?;
 
-        Ok(Tenant::from_db(&updated_tenant, self.pool.clone()))
+        Ok(self.handle(&updated_tenant))
     }
 
     /// Creates a new tenant.
@@ -266,7 +291,7 @@ impl Tenet {
         let tenant_message = DbTenantMessage { title };
         let created_tenant = DbTenant::create(&self.pool, tenant_message)?;
 
-        Ok(Tenant::from_db(&created_tenant, self.pool.clone()))
+        Ok(self.handle(&created_tenant))
     }
 
     /// Deletes a tenant by its ID.

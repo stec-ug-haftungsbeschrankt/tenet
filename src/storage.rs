@@ -2,13 +2,21 @@ use std::str::FromStr;
 
 use chrono::{NaiveDateTime, Utc};
 
-use crate::{TenetError, postgresql::dbstorage::DbStorage, storage_type::StorageType};
+use crate::{
+    EncryptionKey, TenetError, postgresql::dbstorage::DbStorage, storage_type::StorageType,
+};
 
-#[derive(Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize)]
+/// Where the data of an application lives.
+///
+/// `connection_string` usually holds credentials: it is stored encrypted,
+/// redacted in `Debug` output and left out when serializing. It can still be
+/// deserialized, so it can be taken from a request.
+#[derive(Clone, serde_derive::Serialize, serde_derive::Deserialize)]
 pub struct Storage {
     pub id: uuid::Uuid,
     pub storage_type: StorageType,
     pub path: Option<String>,
+    #[serde(skip_serializing, default)]
     pub connection_string: Option<String>,
     pub schema: Option<String>,
     pub table_prefix: Option<String>,
@@ -17,18 +25,46 @@ pub struct Storage {
     pub db_tenant_id: uuid::Uuid,
 }
 
-impl TryFrom<&DbStorage> for Storage {
-    type Error = TenetError;
+impl std::fmt::Debug for Storage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Storage")
+            .field("id", &self.id)
+            .field("storage_type", &self.storage_type)
+            .field("path", &self.path)
+            .field(
+                "connection_string",
+                &self.connection_string.as_ref().map(|_| "<redacted>"),
+            )
+            .field("schema", &self.schema)
+            .field("table_prefix", &self.table_prefix)
+            .field("created_at", &self.created_at)
+            .field("updated_at", &self.updated_at)
+            .field("db_tenant_id", &self.db_tenant_id)
+            .finish()
+    }
+}
 
-    fn try_from(value: &DbStorage) -> Result<Self, TenetError> {
+impl Storage {
+    /// Builds the public type, decrypting the connection string.
+    pub(crate) fn from_db(
+        value: &DbStorage,
+        key: Option<&EncryptionKey>,
+    ) -> Result<Self, TenetError> {
         let storage_type = StorageType::from_str(&value.storage_type).map_err(|_| {
             TenetError::InvalidData(format!("unknown storage_type {:?}", value.storage_type))
         })?;
+        let connection_string = match &value.connection_string {
+            Some(encrypted) => {
+                let key = key.ok_or(TenetError::EncryptionKeyRequired)?;
+                Some(key.decrypt(encrypted, &value.context())?)
+            }
+            None => None,
+        };
         Ok(Storage {
             id: value.id,
             storage_type,
             path: value.path.clone(),
-            connection_string: value.connection_string.clone(),
+            connection_string,
             schema: value.schema.clone(),
             table_prefix: value.table_prefix.clone(),
             created_at: value.created_at,

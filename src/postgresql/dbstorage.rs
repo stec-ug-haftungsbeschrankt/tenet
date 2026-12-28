@@ -2,16 +2,16 @@ use chrono::{NaiveDateTime, Utc};
 use diesel::prelude::*;
 use diesel::result::{DatabaseErrorKind, Error};
 use diesel::{self, Insertable, Queryable};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::database::Pool;
 use super::dbtenant::DbTenant;
 use super::{database, require_affected};
 use crate::TenetError;
+use crate::encryption::{EncryptionKey, PREFIX};
 use crate::schema::storages;
 
-#[derive(Serialize, Deserialize, PartialEq, AsChangeset)]
+#[derive(PartialEq, AsChangeset)]
 #[diesel(belongs_to(DbTenant))]
 #[diesel(table_name = storages, treat_none_as_null = true)]
 pub struct DbStorageMessage {
@@ -23,9 +23,7 @@ pub struct DbStorageMessage {
     pub db_tenant_id: uuid::Uuid,
 }
 
-#[derive(
-    Debug, Serialize, Deserialize, Identifiable, Associations, PartialEq, Queryable, Insertable,
-)]
+#[derive(Identifiable, Associations, PartialEq, Queryable, Insertable)]
 #[diesel(belongs_to(DbTenant))]
 #[diesel(table_name = storages)]
 pub struct DbStorage {
@@ -56,7 +54,48 @@ impl From<DbStorageMessage> for DbStorage {
     }
 }
 
+/// Ties an encrypted connection string to its record.
+fn context(tenant_id: Uuid, id: Uuid) -> Vec<u8> {
+    [tenant_id.into_bytes(), id.into_bytes()].concat()
+}
+
+/// Replaces the plain connection string with its encrypted form.
+fn encrypt(
+    connection_string: &mut Option<String>,
+    key: Option<&EncryptionKey>,
+    context: &[u8],
+) -> Result<(), TenetError> {
+    if let Some(plaintext) = connection_string {
+        let key = key.ok_or(TenetError::EncryptionKeyRequired)?;
+        *plaintext = key.encrypt(plaintext, context)?;
+    }
+    Ok(())
+}
+
 impl DbStorage {
+    pub(crate) fn context(&self) -> Vec<u8> {
+        context(self.db_tenant_id, self.id)
+    }
+
+    /// Encrypts connection strings that were stored in plain text.
+    pub fn encrypt_plaintext(pool: &Pool, key: &EncryptionKey) -> Result<(), TenetError> {
+        let mut connection = database::connection(pool)?;
+        let plain: Vec<DbStorage> = storages::table
+            .filter(storages::connection_string.not_like(format!("{PREFIX}%")))
+            .load(&mut connection)?;
+        for storage in plain {
+            let mut encrypted = storage.connection_string.clone();
+            encrypt(&mut encrypted, Some(key), &storage.context())?;
+            // Unchanged if someone else wrote the record in the meantime.
+            diesel::update(storages::table)
+                .filter(storages::id.eq(storage.id))
+                .filter(storages::connection_string.eq(&storage.connection_string))
+                .set(storages::connection_string.eq(encrypted))
+                .execute(&mut connection)?;
+        }
+        Ok(())
+    }
+
     pub fn find_by_tenant(pool: &Pool, id: Uuid) -> Result<Vec<Self>, TenetError> {
         let mut connection = database::connection(pool)?;
         let storages = storages::table
@@ -74,10 +113,16 @@ impl DbStorage {
         Ok(storage)
     }
 
-    pub fn create(pool: &Pool, storage: DbStorageMessage) -> Result<Self, TenetError> {
+    pub fn create(
+        pool: &Pool,
+        key: Option<&EncryptionKey>,
+        storage: DbStorageMessage,
+    ) -> Result<Self, TenetError> {
         let mut connection = database::connection(pool)?;
 
-        let new_storage = DbStorage::from(storage);
+        let mut new_storage = DbStorage::from(storage);
+        let context = new_storage.context();
+        encrypt(&mut new_storage.connection_string, key, &context)?;
 
         let db_storage = diesel::insert_into(storages::table)
             .values(new_storage)
@@ -88,12 +133,14 @@ impl DbStorage {
     /// Updates a record of the given tenant. The record cannot be moved to another tenant.
     pub fn update(
         pool: &Pool,
+        key: Option<&EncryptionKey>,
         tenant_id: Uuid,
         id: Uuid,
         mut storage: DbStorageMessage,
     ) -> Result<Self, TenetError> {
         let mut connection = database::connection(pool)?;
         storage.db_tenant_id = tenant_id;
+        encrypt(&mut storage.connection_string, key, &context(tenant_id, id))?;
 
         diesel::update(storages::table)
             .filter(storages::id.eq(id))

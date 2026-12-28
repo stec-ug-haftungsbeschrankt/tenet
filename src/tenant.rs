@@ -1,7 +1,7 @@
 use chrono::{NaiveDateTime, Utc};
 
 use crate::{
-    Application, Role, Storage,
+    Application, EncryptionKey, Role, Storage,
     error::TenetError,
     postgresql::database::Pool,
     postgresql::{
@@ -24,16 +24,19 @@ pub struct Tenant {
     pub updated_at: Option<NaiveDateTime>,
     #[serde(skip)]
     pub(crate) pool: Option<Pool>,
+    #[serde(skip)]
+    pub(crate) key: Option<EncryptionKey>,
 }
 
 impl Tenant {
-    pub(crate) fn from_db(value: &DbTenant, pool: Pool) -> Self {
+    pub(crate) fn from_db(value: &DbTenant, pool: Pool, key: Option<EncryptionKey>) -> Self {
         Tenant {
             id: value.id,
             title: value.title.clone(),
             created_at: value.created_at,
             updated_at: value.updated_at,
             pool: Some(pool),
+            key,
         }
     }
 }
@@ -57,6 +60,7 @@ impl Tenant {
             created_at: Utc::now().naive_utc(),
             updated_at: None,
             pool: None,
+            key: None,
         }
     }
 
@@ -292,19 +296,29 @@ impl Tenant {
     }
 
     /* Storage */
+    fn storage(&self, row: &DbStorage) -> Result<Storage, TenetError> {
+        Storage::from_db(row, self.key.as_ref())
+    }
+
     pub fn get_storages(&self) -> Result<Vec<Storage>, TenetError> {
         let rows = DbStorage::find_by_tenant(self.pool()?, self.id)?;
-        rows.iter().map(Storage::try_from).collect()
+        rows.iter().map(|row| self.storage(row)).collect()
     }
 
     pub fn get_storage_by_id(&self, storage_id: uuid::Uuid) -> Result<Storage, TenetError> {
         let storage = DbStorage::find(self.pool()?, self.id, storage_id)?;
-        Storage::try_from(&storage)
+        self.storage(&storage)
     }
 
     /// Creates a storage in this tenant.
     ///
     /// `id`, timestamps and `db_tenant_id` of the passed value are ignored.
+    ///
+    /// # Errors
+    ///
+    /// A connection string is stored encrypted, which needs a key, see
+    /// [`crate::Tenet::try_new_with_key`]. Without one, adding or reading such a
+    /// storage returns [`TenetError::EncryptionKeyRequired`].
     pub fn add_storage(&self, storage: &Storage) -> Result<Storage, TenetError> {
         let storage_message = DbStorageMessage {
             storage_type: storage.storage_type.to_string(),
@@ -314,9 +328,9 @@ impl Tenant {
             table_prefix: storage.table_prefix.clone(),
             db_tenant_id: self.id,
         };
-        let created_storage = DbStorage::create(self.pool()?, storage_message)?;
+        let created_storage = DbStorage::create(self.pool()?, self.key.as_ref(), storage_message)?;
 
-        Storage::try_from(&created_storage)
+        self.storage(&created_storage)
     }
 
     /// Stores the type and settings of the storage with the same `id`.
@@ -333,8 +347,14 @@ impl Tenant {
             table_prefix: storage.table_prefix.clone(),
             db_tenant_id: self.id,
         };
-        let updated = DbStorage::update(self.pool()?, self.id, storage.id, message)?;
-        Storage::try_from(&updated)
+        let updated = DbStorage::update(
+            self.pool()?,
+            self.key.as_ref(),
+            self.id,
+            storage.id,
+            message,
+        )?;
+        self.storage(&updated)
     }
 
     /// Deletes a storage of this tenant.
