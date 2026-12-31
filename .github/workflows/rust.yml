@@ -4,6 +4,8 @@ on:
   push:
     branches: [ "master" ]
   pull_request:
+  schedule:
+    - cron: "17 4 * * 1" # new advisories appear without a change here
 
 permissions:
   contents: read
@@ -12,8 +14,45 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Install rustfmt and clippy
+        run: rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+      # The default build, without optional features, must work too.
+      - run: cargo clippy --all-targets -- -D warnings
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Keep in step with `rust-version` in Cargo.toml.
+      - run: rustup toolchain install 1.95 --profile minimal
+      - run: cargo +1.95 check --all-targets --all-features
+
   test:
     runs-on: ubuntu-latest
+    env:
+      TENET_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,6 +60,16 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2
         with:
-          tool: cargo-nextest
-      - name: Build and run tests
-        run: cargo nextest run --verbose
+          tool: cargo-nextest,cargo-llvm-cov
+      - name: Install llvm-tools
+        run: rustup component add llvm-tools-preview
+      # One server for all tests; each test creates its own database. Many
+      # parallel pools need more than the default 100 connections.
+      - name: Start PostgreSQL
+        run: |
+          docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:16-alpine -c max_connections=500
+          until pg_isready -h localhost; do sleep 1; done
+      - name: Build and run tests with coverage
+        run: cargo llvm-cov nextest --all-features --fail-under-lines 80
+      - name: Run doctests
+        run: cargo test --doc --all-features

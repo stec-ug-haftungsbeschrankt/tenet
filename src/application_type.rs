@@ -1,7 +1,11 @@
-use std::{str::FromStr, fmt::Display};
-#[derive(Debug, Clone, Copy, serde_derive::Serialize, serde_derive::Deserialize, PartialEq, PartialOrd)]
+use std::{fmt::Display, str::FromStr};
+#[derive(
+    Debug, Clone, Copy, serde_derive::Serialize, serde_derive::Deserialize, PartialEq, PartialOrd,
+)]
+/// The kinds of applications.
 pub enum ApplicationType {
-    Shop
+    /// An e-commerce application.
+    Shop,
 }
 
 impl FromStr for ApplicationType {
@@ -9,8 +13,8 @@ impl FromStr for ApplicationType {
 
     fn from_str(input: &str) -> Result<ApplicationType, Self::Err> {
         match input {
-            "Shop"  => Ok(ApplicationType::Shop),
-            _  => Err(()),
+            "Shop" => Ok(ApplicationType::Shop),
+            _ => Err(()),
         }
     }
 }
@@ -60,7 +64,7 @@ mod tests {
         let original = ApplicationType::Shop;
 
         // Test Clone
-        let cloned = original.clone();
+        let cloned = original;
         assert_eq!(original, cloned);
 
         // Test Copy

@@ -3,15 +3,25 @@ name = "stec_tenet"
 description = "User and Tenant management for Saas applications"
 authors = ["Stefan Schick <stefan.schick@stecug.de>"]
 license = "GPL-3.0-or-later"
-#readme = "README.md"
+readme = "README.md"
+include = ["/src/**/*.rs", "/migrations/**/*.sql", "/README.md", "/CHANGELOG.md", "/LICENSE", "/SECURITY.md"]
 homepage = "https://stecug.de"
 repository = "https://github.com/stec-ug-haftungsbeschrankt/tenet/"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
+rust-version = "1.95"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+[features]
+# Passkeys and security keys as a second factor. Needs OpenSSL.
+webauthn = ["dep:webauthn-rs"]
+
+[package.metadata.docs.rs]
+all-features = true
+
 [dependencies]
+webauthn-rs = { version = "0.6.3", features = ["danger-allow-state-serialisation"], optional = true }
 thiserror = "2.0.20"
 uuid = { version = "1.26.0", features = ["v4", "serde"] }
 chrono = { version = "0.4.45", features = ["serde"] }
@@ -20,16 +30,27 @@ serde = "1.0.229"
 serde_json = "1.0.151"
 serde_derive = "1.0.229"
 
-r2d2 = "0.8.10"
-
-diesel = { version = "2.3.13", features = ["postgres", "r2d2", "uuid", "chrono"] }
+diesel = { version = "2.4", default-features = false, features = ["32-column-tables", "postgres_backend", "uuid", "chrono"] }
+diesel-async = { version = "0.10.1", features = ["postgres", "bb8", "async-connection-wrapper"] }
 diesel_migrations = "2.3.2"
 
 rand = "0.10.2"
 rust-argon2 = "3.0.0"
+chacha20poly1305 = "0.11.0"
+sha2 = "0.11"
+totp-rs = { version = "6.0", default-features = false, features = ["std", "otpauth", "gen_secret"] }
 
 log = "0.4.34"
 
+tokio = { version = "1", features = ["rt"] }
+tokio-postgres = "0.7"
+bb8 = "0.9"
+tokio-postgres-rustls = { version = "0.14", features = ["aws-lc-rs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
+
 
 [dev-dependencies]
-testcontainers-modules = { version = "0.16.0", features = ["postgres", "blocking"] }
+webauthn-authenticator-rs = { version = "0.6.3", features = ["softpasskey"] }
+testcontainers-modules = { version = "0.16.0", features = ["postgres"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

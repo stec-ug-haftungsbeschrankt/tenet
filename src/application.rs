@@ -2,41 +2,63 @@ use std::str::FromStr;
 
 use chrono::{NaiveDateTime, Utc};
 
-use crate::{postgresql::dbapplication::DbApplication, application_type::ApplicationType};
-
+use crate::{
+    TenetError, application_type::ApplicationType, postgresql::dbapplication::DbApplication,
+};
 
 #[derive(Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize)]
+/// An application of a tenant.
 pub struct Application {
+    /// Identifier, assigned when the record is stored.
     pub id: uuid::Uuid,
+    /// The kind of application.
     pub application_type: ApplicationType,
+    /// The storage of the application's data, if any.
     pub storage_id: Option<uuid::Uuid>,
+    /// When the record was created (UTC).
     pub created_at: NaiveDateTime,
+    /// When the record last changed (UTC).
     pub updated_at: Option<NaiveDateTime>,
-    pub db_tenant_id: Option<uuid::Uuid>
+    /// The tenant the record belongs to.
+    pub db_tenant_id: uuid::Uuid,
 }
 
-impl From<&DbApplication> for Application {
-    fn from(value: &DbApplication) -> Self {
-        Application {
+impl TryFrom<&DbApplication> for Application {
+    type Error = TenetError;
+
+    fn try_from(value: &DbApplication) -> Result<Self, TenetError> {
+        let application_type =
+            ApplicationType::from_str(&value.application_type).map_err(|_| {
+                TenetError::InvalidData(format!(
+                    "unknown application_type {:?}",
+                    value.application_type
+                ))
+            })?;
+        Ok(Application {
             id: value.id,
-            application_type: ApplicationType::from_str(&value.application_type).unwrap(),
+            application_type,
             storage_id: value.storage_id,
             created_at: value.created_at,
             updated_at: value.updated_at,
-            db_tenant_id: value.db_tenant_id
-        }
+            db_tenant_id: value.db_tenant_id,
+        })
     }
 }
 
 impl Application {
-    pub fn new(application_type: ApplicationType, storage_id: uuid::Uuid, tenant_id: uuid::Uuid) -> Self {
-        Application { 
-            id: uuid::Uuid::new_v4(), 
-            application_type, 
+    /// An application to pass to [`crate::Tenant::add_application`].
+    pub fn new(
+        application_type: ApplicationType,
+        storage_id: uuid::Uuid,
+        tenant_id: uuid::Uuid,
+    ) -> Self {
+        Application {
+            id: uuid::Uuid::new_v4(),
+            application_type,
             storage_id: Some(storage_id),
             created_at: Utc::now().naive_utc(),
             updated_at: None,
-            db_tenant_id: Some(tenant_id)
+            db_tenant_id: tenant_id,
         }
     }
 }
