@@ -31,7 +31,10 @@ async fn a_small_pool_serves_many_concurrent_calls_test() {
     test_harness(async |url| {
         let tenet = Tenet::builder(url)
             .max_connections(1)
-            .connection_timeout(Duration::from_secs(20))
+            // Generous, because the password hashing of tests running in parallel
+            // slows this one down. A deadlock on the single connection still
+            // fails, only later.
+            .connection_timeout(Duration::from_secs(120))
             .connect()
             .await
             .unwrap();
