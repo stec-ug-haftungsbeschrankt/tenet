@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- A concurrency test no longer times out on slow or busy machines ([#74]).
+
 ## 0.5.0
 
 ### Fixed
@@ -110,6 +116,7 @@
 [#33]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/33
 [#35]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/35
 [#36]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/36
+[#74]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/74
 [#70]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/70
 
 ## 0.4.0
