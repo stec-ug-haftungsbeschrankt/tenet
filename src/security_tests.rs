@@ -154,10 +154,10 @@ fn add_ignores_foreign_tenant_id_test() {
         assert_eq!(Some(b.id), application.db_tenant_id);
         assert_eq!(Some(b.id), user.db_tenant_id);
         assert_eq!(Some(b.id), role.db_tenant_id);
-        assert!(a.get_storages().is_empty());
-        assert!(a.get_applications().is_empty());
-        assert!(a.get_users().is_empty());
-        assert!(a.get_roles().is_empty());
+        assert!(a.get_storages().unwrap().is_empty());
+        assert!(a.get_applications().unwrap().is_empty());
+        assert!(a.get_users().unwrap().is_empty());
+        assert!(a.get_roles().unwrap().is_empty());
     });
 }
 
@@ -175,8 +175,8 @@ fn add_rejects_references_to_foreign_tenant_test() {
             RoleType::Administrator, a.user.id, b.application.id, tenant.id)));
         assert_not_found(tenant.add_role(&Role::new(
             RoleType::Administrator, b.user.id, a.application.id, tenant.id)));
-        assert_eq!(1, tenant.get_applications().len());
-        assert_eq!(1, tenant.get_roles().len());
+        assert_eq!(1, tenant.get_applications().unwrap().len());
+        assert_eq!(1, tenant.get_roles().unwrap().len());
     });
 }
 
@@ -275,7 +275,7 @@ fn outputs_contain_no_password_or_hash_test() {
 
         let added = tenant.add_user(&new_user).unwrap();
         let by_id = tenant.get_user_by_id(added.id).unwrap();
-        let listed = tenant.get_users();
+        let listed = tenant.get_users().unwrap();
         let authenticated = tenant
             .authenticate_user("x@example.com".to_string(), PASSWORD.to_string())
             .unwrap();
@@ -308,5 +308,58 @@ fn set_user_verified_verifies_user_test() {
         assert!(user.updated_at.is_some());
         // Verifying must not touch the stored password.
         assert!(a.tenant.authenticate_user(a.user.email.clone(), PASSWORD.to_string()).is_some());
+    });
+}
+
+#[test]
+fn unknown_username_returns_not_found_test() {
+    test_harness(|url| {
+        let tenet = Tenet::new(url);
+
+        assert_not_found(tenet.get_tenant_by_username("nobody@example.com".to_string()));
+        assert_not_found(tenet.get_tenant_id_by_username("nobody@example.com".to_string()));
+    });
+}
+
+#[test]
+fn username_lookup_reports_database_failure_test() {
+    test_harness(|url| {
+        let tenet = Tenet::new(url.clone());
+        let mut connection = PgConnection::establish(&url).unwrap();
+        connection.batch_execute("ALTER TABLE users RENAME TO users_gone").unwrap();
+
+        assert_database_error(tenet.get_tenant_by_username("a@example.com".to_string()));
+        assert_database_error(tenet.get_tenant_id_by_username("a@example.com".to_string()));
+    });
+}
+
+#[test]
+fn unknown_enum_values_return_invalid_data_test() {
+    fn assert_invalid<T>(result: Result<T, TenetError>) {
+        assert!(matches!(result, Err(TenetError::InvalidData(_))), "expected InvalidData");
+    }
+
+    test_harness(|url| {
+        let tenet = Tenet::new(url.clone());
+        let a = fixture(&tenet, "a");
+        let mut connection = PgConnection::establish(&url).unwrap();
+        connection
+            .batch_execute(
+                "UPDATE users SET encryption_mode = 'Rot13';
+                 UPDATE roles SET role_type = 'Owner';
+                 UPDATE applications SET application_type = 'Blog';
+                 UPDATE storages SET storage_type = 'Tape';",
+            )
+            .unwrap();
+
+        assert_invalid(a.tenant.get_users());
+        assert_invalid(a.tenant.get_user_by_id(a.user.id));
+        assert_invalid(a.tenant.get_roles());
+        assert_invalid(a.tenant.get_role_by_id(a.role.id));
+        assert_invalid(a.tenant.get_roles_for_user(a.user.id));
+        assert_invalid(a.tenant.get_applications());
+        assert_invalid(a.tenant.get_application_by_id(a.application.id));
+        assert_invalid(a.tenant.get_storages());
+        assert_invalid(a.tenant.get_storage_by_id(a.storage.id));
     });
 }

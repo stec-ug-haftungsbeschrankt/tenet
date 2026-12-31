@@ -4,7 +4,7 @@ use crate::{
     error::TenetError,
     postgresql::database::Pool,
     user::{NewUser, User},
-    postgresql::{require_found, dbtenant::DbTenant, dbuser::{DbUser, DbUserMessage},
+    postgresql::{dbtenant::DbTenant, dbuser::{DbUser, DbUserMessage},
     dbapplication::{DbApplication, DbApplicationMessage},
     dbrole::{DbRole, DbRoleMessage},
     dbstorage::{DbStorage, DbStorageMessage}},
@@ -57,11 +57,14 @@ impl Tenant {
     }
 
     /* Users */
-    pub fn get_users(&self) -> Vec<User> {
-        if let Ok(db_users) = DbUser::find_by_tenant(&self.pool, self.id) {
-            return db_users.iter().map(User::from).collect();
-        }
-        Vec::new()
+    /// Returns all users of this tenant.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::InvalidData`] if a stored value is unknown, and
+    /// another [`TenetError`] if the database query fails.
+    pub fn get_users(&self) -> Result<Vec<User>, TenetError> {
+        DbUser::find_by_tenant(&self.pool, self.id)?.iter().map(User::try_from).collect()
     }
 
     pub fn get_user_ids(&self) -> Vec<uuid::Uuid> {
@@ -83,12 +86,12 @@ impl Tenant {
         };
         let created_user = DbUser::create(&self.pool, user_message)?;
 
-        Ok(User::from(&created_user))
+        User::try_from(&created_user)
     }
 
     pub fn get_user_by_id(&self, user_id: uuid::Uuid) -> Result<User, TenetError> {
         let user = DbUser::find(&self.pool, self.id, user_id)?;
-        Ok(User::from(&user))
+        User::try_from(&user)
     }
 
     /// Deletes a user of this tenant.
@@ -118,7 +121,7 @@ impl Tenant {
         if let Ok(user) = DbUser::find_by_tenant_and_email(&self.pool, self.id, username) {
             if let Ok(verified) = user.verify_password(&password) {
                 if verified {
-                    return Some(User::from(&user))
+                    return User::try_from(&user).ok()
                 }
             }
         }
@@ -126,16 +129,19 @@ impl Tenant {
     }
 
     /* Applications */
-    pub fn get_applications(&self) -> Vec<Application> {
-        if let Ok(applications) = DbApplication::find_by_tenant(&self.pool, self.id) {
-            return applications.iter().map(Application::from).collect();
-        }
-        Vec::new()
+    /// Returns all applications of this tenant.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::InvalidData`] if a stored value is unknown, and
+    /// another [`TenetError`] if the database query fails.
+    pub fn get_applications(&self) -> Result<Vec<Application>, TenetError> {
+        DbApplication::find_by_tenant(&self.pool, self.id)?.iter().map(Application::try_from).collect()
     }
 
     pub fn get_application_by_id(&self, application_id: uuid::Uuid) -> Result<Application, TenetError> {
         let application = DbApplication::find(&self.pool, self.id, application_id)?;
-        Ok(Application::from(&application))
+        Application::try_from(&application)
     }
 
     /// Creates an application in this tenant.
@@ -147,7 +153,7 @@ impl Tenant {
     /// Returns [`TenetError::NotFoundError`] if `storage_id` is not a storage of this tenant.
     pub fn add_application(&self, application: &Application) -> Result<Application, TenetError> {
         if let Some(storage_id) = application.storage_id {
-            require_found(DbStorage::find(&self.pool, self.id, storage_id))?;
+            DbStorage::find(&self.pool, self.id, storage_id)?;
         }
 
         let application_message = DbApplicationMessage {
@@ -157,7 +163,7 @@ impl Tenant {
         };
         let created_application = DbApplication::create(&self.pool, application_message)?;
 
-        Ok(Application::from(&created_application))
+        Application::try_from(&created_application)
     }
 
     /// Deletes a application of this tenant.
@@ -170,16 +176,19 @@ impl Tenant {
     }
 
     /* Storage */
-    pub fn get_storages(&self) -> Vec<Storage> {
-        if let Ok(storages) = DbStorage::find_by_tenant(&self.pool, self.id) {
-            return storages.iter().map(Storage::from).collect();
-        }
-        Vec::new()
+    /// Returns all storages of this tenant.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::InvalidData`] if a stored value is unknown, and
+    /// another [`TenetError`] if the database query fails.
+    pub fn get_storages(&self) -> Result<Vec<Storage>, TenetError> {
+        DbStorage::find_by_tenant(&self.pool, self.id)?.iter().map(Storage::try_from).collect()
     }
 
     pub fn get_storage_by_id(&self, storage_id: uuid::Uuid) -> Result<Storage, TenetError> {
         let storage = DbStorage::find(&self.pool, self.id, storage_id)?;
-        Ok(Storage::from(&storage))
+        Storage::try_from(&storage)
     }
 
     /// Creates a storage in this tenant.
@@ -196,7 +205,7 @@ impl Tenant {
         };
         let created_storage = DbStorage::create(&self.pool, storage_message)?;
 
-        Ok(Storage::from(&created_storage))
+        Storage::try_from(&created_storage)
     }
 
     /// Deletes a storage of this tenant.
@@ -209,16 +218,19 @@ impl Tenant {
     }
 
     /* Roles */
-    pub fn get_roles(&self) -> Vec<Role> {
-        if let Ok(roles) = DbRole::find_by_tenant(&self.pool, self.id) {
-            return roles.iter().map(Role::from).collect();
-        }
-        Vec::new()
+    /// Returns all roles of this tenant.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TenetError::InvalidData`] if a stored value is unknown, and
+    /// another [`TenetError`] if the database query fails.
+    pub fn get_roles(&self) -> Result<Vec<Role>, TenetError> {
+        DbRole::find_by_tenant(&self.pool, self.id)?.iter().map(Role::try_from).collect()
     }
 
     pub fn get_role_by_id(&self, role_id: uuid::Uuid) -> Result<Role, TenetError> {
         let role = DbRole::find(&self.pool, self.id, role_id)?;
-        Ok(Role::from(&role))
+        Role::try_from(&role)
     }
 
     /// Creates a role in this tenant.
@@ -231,10 +243,10 @@ impl Tenant {
     /// does not belong to this tenant.
     pub fn add_role(&self, role: &Role) -> Result<Role, TenetError> {
         if let Some(user_id) = role.user_id {
-            require_found(DbUser::find(&self.pool, self.id, user_id))?;
+            DbUser::find(&self.pool, self.id, user_id)?;
         }
         if let Some(application_id) = role.application_id {
-            require_found(DbApplication::find(&self.pool, self.id, application_id))?;
+            DbApplication::find(&self.pool, self.id, application_id)?;
         }
 
         let role_message = DbRoleMessage {
@@ -245,7 +257,7 @@ impl Tenant {
         };
         let created_role = DbRole::create(&self.pool, role_message)?;
 
-        Ok(Role::from(&created_role))
+        Role::try_from(&created_role)
     }
 
     /// Deletes a role of this tenant.
@@ -260,6 +272,6 @@ impl Tenant {
     pub fn get_roles_for_user(&self, user_id: uuid::Uuid) -> Result<Vec<Role>, TenetError> {
         let user_roles = DbRole::find_by_user(&self.pool, self.id, user_id)?;
 
-        Ok(user_roles.iter().map(Role::from).collect())
+        user_roles.iter().map(Role::try_from).collect()
     }
 }

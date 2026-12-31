@@ -1,8 +1,6 @@
-use std::str::FromStr;
-
 use chrono::{NaiveDateTime, Utc};
 
-use crate::{storage_type::StorageType, postgresql::dbstorage::DbStorage};
+use crate::{error::{TenetError, parse_column}, storage_type::StorageType, postgresql::dbstorage::DbStorage};
 
 
 
@@ -21,11 +19,13 @@ pub struct Storage {
 }
 
 
-impl From<&DbStorage> for Storage {
-    fn from(value: &DbStorage) -> Self {
-        Storage { 
+impl TryFrom<&DbStorage> for Storage {
+    type Error = TenetError;
+
+    fn try_from(value: &DbStorage) -> Result<Self, Self::Error> {
+        Ok(Storage { 
             id: value.id, 
-            storage_type: StorageType::from_str(&value.storage_type).unwrap(), 
+            storage_type: parse_column("storage_type", &value.storage_type)?, 
             path: value.path.clone(), 
             connection_string: value.connection_string.clone(), 
             schema: value.schema.clone(), 
@@ -33,7 +33,7 @@ impl From<&DbStorage> for Storage {
             created_at: value.created_at, 
             updated_at: value.updated_at, 
             db_tenant_id: value.db_tenant_id 
-        }
+        })
     }
 }
 

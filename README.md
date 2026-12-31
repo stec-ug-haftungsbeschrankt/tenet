@@ -96,6 +96,11 @@ a password with `Tenant::authenticate_user`.
 
 Upgrading from 0.3.x? See [CHANGELOG.md](CHANGELOG.md).
 
+## Errors
+
+A missing record is reported as `TenetError::NotFoundError`, a stored value that
+this version does not know as `TenetError::InvalidData`.
+
 ## Testing
 
 We use unit/integration tests. In order to run them you need `docker` running and have `cargo-nextest` installed. You can do this with:

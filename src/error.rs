@@ -20,7 +20,7 @@ pub enum TenetError {
     
     /// General database error
     #[error("Database Error")]
-    DatabaseError(#[from] diesel::result::Error),
+    DatabaseError(#[source] diesel::result::Error),
     
     /// Error hashing passwords
     #[error("Password hashing Error")]
@@ -33,6 +33,26 @@ pub enum TenetError {
     /// The requested resource was not found
     #[error("Not found")]
     NotFoundError,
+
+    /// The database contains a value this version does not understand
+    #[error("Invalid data in database: {0}")]
+    InvalidData(String),
+}
+
+impl From<diesel::result::Error> for TenetError {
+    fn from(error: diesel::result::Error) -> Self {
+        match error {
+            diesel::result::Error::NotFound => TenetError::NotFoundError,
+            other => TenetError::DatabaseError(other),
+        }
+    }
+}
+
+/// Parses a text column into one of the public enums.
+pub(crate) fn parse_column<T: std::str::FromStr>(column: &str, value: &str) -> Result<T, TenetError> {
+    value
+        .parse()
+        .map_err(|_| TenetError::InvalidData(format!("unknown {column} '{value}'")))
 }
 
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0
+
+### Security
+
+- `get_tenant_id_by_username` and `get_tenant_by_username` no longer panic for
+  unknown usernames or database failures ([#20]).
+- Unknown enum values in the database return an error instead of panicking ([#20]).
+
+### Breaking changes
+
+- `Tenant::get_users`, `get_applications`, `get_storages` and `get_roles` return
+  `Result<Vec<_>, TenetError>` instead of `Vec<_>`.
+- Lookups of missing records return `TenetError::NotFoundError` instead of
+  `TenetError::DatabaseError`.
+- New variant `TenetError::InvalidData`.
+
+[#20]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/20
+
 ## 0.4.0
 
 ### Security

@@ -1,8 +1,6 @@
-use std::str::FromStr;
-
 use chrono::{NaiveDateTime, Utc};
 
-use crate::{postgresql::dbapplication::DbApplication, application_type::ApplicationType};
+use crate::{error::{TenetError, parse_column}, postgresql::dbapplication::DbApplication, application_type::ApplicationType};
 
 
 #[derive(Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize)]
@@ -15,16 +13,18 @@ pub struct Application {
     pub db_tenant_id: Option<uuid::Uuid>
 }
 
-impl From<&DbApplication> for Application {
-    fn from(value: &DbApplication) -> Self {
-        Application {
+impl TryFrom<&DbApplication> for Application {
+    type Error = TenetError;
+
+    fn try_from(value: &DbApplication) -> Result<Self, Self::Error> {
+        Ok(Application {
             id: value.id,
-            application_type: ApplicationType::from_str(&value.application_type).unwrap(),
+            application_type: parse_column("application_type", &value.application_type)?,
             storage_id: value.storage_id,
             created_at: value.created_at,
             updated_at: value.updated_at,
             db_tenant_id: value.db_tenant_id
-        }
+        })
     }
 }
 

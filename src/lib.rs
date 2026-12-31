@@ -25,6 +25,8 @@
 //! let created_user = tenant.add_user(&user).unwrap();
 //! ```
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 extern crate thiserror;
 extern crate diesel;
 #[macro_use] extern crate diesel_migrations;
@@ -183,14 +185,13 @@ impl Tenet {
     ///
     /// # Errors
     ///
-    /// Returns a `TenetError::NotFoundError` if the user or tenant is not found.
+    /// Returns a `TenetError::NotFoundError` if the user or tenant is not found and
+    /// another `TenetError` if the database query fails.
     pub fn get_tenant_id_by_username(&self, username: String) -> Result<uuid::Uuid, TenetError> {
-        let user = DbUser::find_by_email(&self.pool, username).unwrap();
-        if let Ok(tenant) = DbTenant::find(&self.pool, user.db_tenant_id.unwrap()) {
-            return Ok(tenant.id);
-        }
-
-        Err(TenetError::NotFoundError)
+        let user = DbUser::find_by_email(&self.pool, username)?;
+        let tenant_id = user.db_tenant_id.ok_or(TenetError::NotFoundError)?;
+        let tenant = DbTenant::find(&self.pool, tenant_id)?;
+        Ok(tenant.id)
     }
 
     /// Finds a tenant by a username of one of its users.
@@ -205,14 +206,13 @@ impl Tenet {
     ///
     /// # Errors
     ///
-    /// Returns a `TenetError::NotFoundError` if the user or tenant is not found.
+    /// Returns a `TenetError::NotFoundError` if the user or tenant is not found and
+    /// another `TenetError` if the database query fails.
     pub fn get_tenant_by_username(&self, username: String) -> Result<Tenant, TenetError> {
-        let user = DbUser::find_by_email(&self.pool, username).unwrap();
-        if let Ok(tenant) = DbTenant::find(&self.pool, user.db_tenant_id.unwrap()) {
-            return Ok(Tenant::from_db(&tenant, self.pool.clone()));
-        }
-
-        Err(TenetError::NotFoundError)
+        let user = DbUser::find_by_email(&self.pool, username)?;
+        let tenant_id = user.db_tenant_id.ok_or(TenetError::NotFoundError)?;
+        let tenant = DbTenant::find(&self.pool, tenant_id)?;
+        Ok(Tenant::from_db(&tenant, self.pool.clone()))
     }
 
     /// Finds a tenant by its ID.
