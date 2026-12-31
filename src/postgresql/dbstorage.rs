@@ -1,8 +1,9 @@
-use chrono::{NaiveDateTime, Utc};
+use crate::time::utc_now;
 use diesel::prelude::*;
 use diesel::result::{DatabaseErrorKind, Error};
 use diesel::{self, Insertable, Queryable};
 use diesel_async::RunQueryDsl;
+use jiff::civil::DateTime;
 use uuid::Uuid;
 
 use super::database::Pool;
@@ -35,8 +36,10 @@ pub struct DbStorage {
     pub connection_string: Option<String>,
     pub schema: Option<String>,
     pub table_prefix: Option<String>,
-    pub created_at: NaiveDateTime,
-    pub updated_at: Option<NaiveDateTime>,
+    #[diesel(deserialize_as = jiff_diesel::DateTime, serialize_as = jiff_diesel::DateTime)]
+    pub created_at: DateTime,
+    #[diesel(deserialize_as = jiff_diesel::NullableDateTime, serialize_as = jiff_diesel::NullableDateTime)]
+    pub updated_at: Option<DateTime>,
     pub db_tenant_id: uuid::Uuid,
 }
 
@@ -49,7 +52,7 @@ impl From<DbStorageMessage> for DbStorage {
             connection_string: storage.connection_string,
             schema: storage.schema,
             table_prefix: storage.table_prefix,
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             updated_at: None,
             db_tenant_id: storage.db_tenant_id,
         }

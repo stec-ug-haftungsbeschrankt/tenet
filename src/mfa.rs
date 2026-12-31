@@ -1,8 +1,8 @@
 //! The second factor: time-based one-time passwords, passkeys and recovery codes.
 
+use jiff::civil::DateTime;
 use std::time::Duration;
 
-use chrono::{NaiveDateTime, Utc};
 use rand::RngExt;
 use totp_rs::{Builder, Secret, Totp};
 use uuid::Uuid;
@@ -89,9 +89,11 @@ pub struct PasskeyInfo {
     /// The name the user gave the key.
     pub name: String,
     /// When the record was created (UTC).
-    pub created_at: NaiveDateTime,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: DateTime,
     /// When the key last completed a login (UTC).
-    pub last_used_at: Option<NaiveDateTime>,
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub last_used_at: Option<DateTime>,
 }
 
 fn totp(secret: Secret, issuer: Option<&str>, account: &str) -> Result<Totp, TenetError> {
@@ -111,7 +113,7 @@ fn context(tenant_id: Uuid, user_id: Uuid) -> Vec<u8> {
 /// The time step of the code, if it is valid now.
 fn matching_step(secret: &str, code: &str) -> Result<Option<i64>, TenetError> {
     let secret = Secret::try_from_base32(secret).map_err(|_| TenetError::EncryptionError)?;
-    let now = u64::try_from(Utc::now().timestamp()).unwrap_or_default();
+    let now = u64::try_from(jiff::Timestamp::now().as_second()).unwrap_or_default();
     Ok(totp(secret, None, "")?
         .check(code.trim(), now)
         .and_then(|step| i64::try_from(step).ok()))

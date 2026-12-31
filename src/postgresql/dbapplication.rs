@@ -1,7 +1,8 @@
-use chrono::{NaiveDateTime, Utc};
+use crate::time::utc_now;
 use diesel::prelude::*;
 use diesel::{self, Insertable, Queryable};
 use diesel_async::RunQueryDsl;
+use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -30,8 +31,10 @@ pub struct DbApplication {
     pub id: uuid::Uuid,
     pub application_type: String,
     pub storage_id: Option<uuid::Uuid>,
-    pub created_at: NaiveDateTime,
-    pub updated_at: Option<NaiveDateTime>,
+    #[diesel(deserialize_as = jiff_diesel::DateTime, serialize_as = jiff_diesel::DateTime)]
+    pub created_at: DateTime,
+    #[diesel(deserialize_as = jiff_diesel::NullableDateTime, serialize_as = jiff_diesel::NullableDateTime)]
+    pub updated_at: Option<DateTime>,
     pub db_tenant_id: uuid::Uuid,
 }
 
@@ -41,7 +44,7 @@ impl From<DbApplicationMessage> for DbApplication {
             id: Uuid::new_v4(),
             application_type: application.application_type,
             storage_id: application.storage_id,
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             updated_at: None,
             db_tenant_id: application.db_tenant_id,
         }

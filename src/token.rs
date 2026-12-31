@@ -1,10 +1,10 @@
 //! Random tokens. Only their hashes are stored.
 
-use chrono::{NaiveDateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, civil::DateTime};
 use rand::RngExt;
 use sha2::{Digest, Sha256};
 
-use crate::TenetError;
+use crate::{TenetError, time::utc_now};
 
 /// Returns 256 random bits, written in hexadecimal.
 pub(crate) fn generate() -> String {
@@ -18,11 +18,10 @@ pub(crate) fn hash(token: &str) -> Vec<u8> {
 }
 
 /// The point in time `lifetime` from now.
-pub(crate) fn expiry(lifetime: std::time::Duration) -> Result<NaiveDateTime, TenetError> {
-    TimeDelta::from_std(lifetime)
+pub(crate) fn expiry(lifetime: std::time::Duration) -> Result<DateTime, TenetError> {
+    SignedDuration::try_from(lifetime)
         .ok()
-        .and_then(|delta| Utc::now().naive_utc().checked_add_signed(delta))
-        // PostgreSQL ends long before chrono does.
-        .filter(|at| chrono::Datelike::year(at) < 200_000)
+        // Fails beyond the year 9999, where jiff ends.
+        .and_then(|duration| utc_now().checked_add(duration).ok())
         .ok_or_else(|| TenetError::Validation("lifetime is too long".to_string()))
 }

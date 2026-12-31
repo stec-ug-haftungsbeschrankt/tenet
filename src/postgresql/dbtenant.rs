@@ -1,7 +1,8 @@
-use chrono::{NaiveDateTime, Utc};
+use crate::time::utc_now;
 use diesel::prelude::*;
 use diesel::{self, Insertable, Queryable};
 use diesel_async::RunQueryDsl;
+use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -22,8 +23,10 @@ pub struct DbTenantMessage {
 pub struct DbTenant {
     pub id: uuid::Uuid,
     pub title: String,
-    pub created_at: NaiveDateTime,
-    pub updated_at: Option<NaiveDateTime>,
+    #[diesel(deserialize_as = jiff_diesel::DateTime, serialize_as = jiff_diesel::DateTime)]
+    pub created_at: DateTime,
+    #[diesel(deserialize_as = jiff_diesel::NullableDateTime, serialize_as = jiff_diesel::NullableDateTime)]
+    pub updated_at: Option<DateTime>,
 }
 
 impl From<DbTenantMessage> for DbTenant {
@@ -31,7 +34,7 @@ impl From<DbTenantMessage> for DbTenant {
         DbTenant {
             id: Uuid::new_v4(),
             title: tenant.title,
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             updated_at: None,
         }
     }

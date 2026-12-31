@@ -1,5 +1,4 @@
-use chrono::{NaiveDateTime, Utc};
-
+use crate::time::utc_now;
 use crate::{
     Application, Authentication, EncryptionKey, LockoutPolicy, Page, Role, Storage, StorageBackend,
     backend,
@@ -18,6 +17,7 @@ use crate::{
     user::{NewUser, User},
     validation,
 };
+use jiff::civil::DateTime;
 
 #[derive(Debug, Clone, serde_derive::Serialize, serde_derive::Deserialize)]
 /// A tenant, and the handle for everything that belongs to it.
@@ -29,9 +29,11 @@ pub struct Tenant {
     /// The name of the tenant; not unique.
     pub title: String,
     /// When the record was created (UTC).
-    pub created_at: NaiveDateTime,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: DateTime,
     /// When the record last changed (UTC).
-    pub updated_at: Option<NaiveDateTime>,
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub updated_at: Option<DateTime>,
     #[serde(skip)]
     pub(crate) pool: Option<Pool>,
     #[serde(skip)]
@@ -83,7 +85,7 @@ impl Tenant {
         Tenant {
             id: uuid::Uuid::new_v4(),
             title,
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             updated_at: None,
             pool: None,
             key: None,
