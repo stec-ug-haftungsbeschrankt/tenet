@@ -1,6 +1,6 @@
-use chrono::NaiveDateTime;
 use diesel::prelude::*;
 use diesel_async::RunQueryDsl;
+use jiff::civil::DateTime;
 use uuid::Uuid;
 
 use super::database::{self, Pool};
@@ -15,8 +15,10 @@ pub struct DbPasskey {
     pub name: String,
     #[cfg_attr(not(feature = "webauthn"), allow(dead_code))]
     pub credential: String,
-    pub created_at: NaiveDateTime,
-    pub last_used_at: Option<NaiveDateTime>,
+    #[diesel(deserialize_as = jiff_diesel::DateTime, serialize_as = jiff_diesel::DateTime)]
+    pub created_at: DateTime,
+    #[diesel(deserialize_as = jiff_diesel::NullableDateTime, serialize_as = jiff_diesel::NullableDateTime)]
+    pub last_used_at: Option<DateTime>,
 }
 
 pub async fn find_by_user(

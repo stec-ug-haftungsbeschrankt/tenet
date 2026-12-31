@@ -14,6 +14,10 @@
 
 ### Breaking changes
 
+- `chrono` is replaced by `jiff`: all public timestamps are
+  `jiff::civil::DateTime` (before: `chrono::NaiveDateTime`), still in UTC, and
+  their serialized form is unchanged. Lifetimes of tokens and sessions that end
+  after the year 9999 are rejected ([#70]).
 - Errors are no longer swallowed: `get_tenant_ids`, `get_users`, `get_user_ids`,
   `get_applications`, `get_storages`, `get_roles` and `contains_username` return a
   `Result`; `get_tenant_by_id` returns `Result<Tenant, _>` instead of an `Option` ([#31]).
@@ -106,6 +110,7 @@
 [#33]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/33
 [#35]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/35
 [#36]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/36
+[#70]: https://github.com/stec-ug-haftungsbeschrankt/tenet/issues/70
 
 ## 0.4.0
 

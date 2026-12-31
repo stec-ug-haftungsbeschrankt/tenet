@@ -78,6 +78,13 @@ async fn main() -> Result<(), TenetError> {
 }
 ```
 
+## Timestamps
+
+All timestamps are [`jiff::civil::DateTime`](https://docs.rs/jiff) values in UTC
+with microsecond precision. Add `jiff` to your own dependencies to work with them.
+They serialize as `2026-01-02T03:04:05`, with 3 or 6 digits for a fraction of a
+second.
+
 ## Async, pool and TLS
 
 The API is asynchronous and needs a [Tokio](https://tokio.rs) runtime. Password
@@ -242,11 +249,8 @@ The minimum supported Rust version is 1.95.
 ## Dependency advisories
 
 CI runs `cargo audit` on every change and weekly. Vulnerabilities fail the build.
-Two "unmaintained" warnings are accepted:
+One "unmaintained" warning is accepted:
 
-- `chrono` (RUSTSEC-2026-0543): no known vulnerability. It is part of the public
-  API and of diesel's type mapping, so replacing it would break every user.
-  Revisit when diesel supports a successor such as `jiff`.
 - `astral-tokio-tar` (RUSTSEC-2026-0440): only used by the tests, through
   testcontainers.
 

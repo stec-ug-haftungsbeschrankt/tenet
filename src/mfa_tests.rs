@@ -14,7 +14,7 @@ const PASSWORD: &str = "password-1";
 /// A code `offset` time steps away from now. Waits if the current step is about
 /// to end, so that the offset still holds when the code is checked.
 async fn code(secret: &str, offset: i64) -> String {
-    let now = || chrono::Utc::now().timestamp();
+    let now = || jiff::Timestamp::now().as_second();
     if now() % 30 > 25 {
         tokio::time::sleep(Duration::from_secs(6)).await;
     }

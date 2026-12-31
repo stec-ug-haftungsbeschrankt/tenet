@@ -1,9 +1,9 @@
 //! The account lifecycle: e-mail verification, password reset, disabling,
 //! lockout and sessions.
 
+use jiff::civil::DateTime;
 use std::time::Duration;
 
-use chrono::NaiveDateTime;
 use uuid::Uuid;
 
 use crate::{
@@ -46,9 +46,11 @@ pub struct Session {
     /// The user.
     pub user_id: Uuid,
     /// When the record was created (UTC).
-    pub created_at: NaiveDateTime,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: DateTime,
     /// When the session ends (UTC).
-    pub expires_at: NaiveDateTime,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub expires_at: DateTime,
 }
 
 impl From<DbSession> for Session {

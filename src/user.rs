@@ -1,6 +1,5 @@
+use jiff::civil::DateTime;
 use std::str::FromStr;
-
-use chrono::NaiveDateTime;
 
 use crate::{
     TenetError, password_hash_algorithm::PasswordHashAlgorithm, postgresql::dbuser::DbUser,
@@ -23,9 +22,11 @@ pub struct User {
     /// The display name.
     pub full_name: String,
     /// When the record was created (UTC).
-    pub created_at: NaiveDateTime,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: DateTime,
     /// When the record last changed (UTC).
-    pub updated_at: Option<NaiveDateTime>,
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub updated_at: Option<DateTime>,
     /// The tenant the record belongs to.
     pub db_tenant_id: uuid::Uuid,
 }

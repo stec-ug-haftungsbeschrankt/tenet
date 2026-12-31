@@ -1,8 +1,10 @@
+use crate::time::utc_now;
 use argon2::Config;
-use chrono::{NaiveDateTime, Utc};
 use diesel::prelude::*;
 use diesel::{self, Insertable, Queryable};
 use diesel_async::RunQueryDsl;
+use jiff::civil::DateTime;
+use jiff_diesel::ToDiesel;
 use rand::RngExt;
 use uuid::Uuid;
 
@@ -51,12 +53,15 @@ pub struct DbUser {
     pub password: String,
     pub encryption_mode: String,
     pub full_name: String,
-    pub created_at: NaiveDateTime,
-    pub updated_at: Option<NaiveDateTime>,
+    #[diesel(deserialize_as = jiff_diesel::DateTime, serialize_as = jiff_diesel::DateTime)]
+    pub created_at: DateTime,
+    #[diesel(deserialize_as = jiff_diesel::NullableDateTime, serialize_as = jiff_diesel::NullableDateTime)]
+    pub updated_at: Option<DateTime>,
     pub db_tenant_id: uuid::Uuid,
     pub disabled: bool,
     pub failed_logins: i32,
-    pub locked_until: Option<NaiveDateTime>,
+    #[diesel(deserialize_as = jiff_diesel::NullableDateTime, serialize_as = jiff_diesel::NullableDateTime)]
+    pub locked_until: Option<DateTime>,
 }
 
 impl From<DbUserMessage> for DbUser {
@@ -68,7 +73,7 @@ impl From<DbUserMessage> for DbUser {
             password: user.password,
             encryption_mode: user.encryption_mode,
             full_name: user.full_name,
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             updated_at: None,
             db_tenant_id: user.db_tenant_id,
             disabled: false,
@@ -250,7 +255,7 @@ impl DbUser {
             .filter(users::db_tenant_id.eq(tenant_id))
             .set((
                 users::failed_logins.eq(0),
-                users::locked_until.eq(None::<NaiveDateTime>),
+                users::locked_until.eq(None::<jiff_diesel::DateTime>),
             ))
             .execute(&mut *connection)
             .await?;
@@ -263,7 +268,7 @@ impl DbUser {
         pool: &Pool,
         id: Uuid,
         max_attempts: i32,
-        locked_until: NaiveDateTime,
+        locked_until: DateTime,
     ) -> Result<(), TenetError> {
         let mut connection = database::connection(pool).await?;
         diesel::sql_query(
@@ -274,15 +279,14 @@ impl DbUser {
         )
         .bind::<diesel::sql_types::Uuid, _>(id)
         .bind::<diesel::sql_types::Integer, _>(max_attempts)
-        .bind::<diesel::sql_types::Timestamp, _>(locked_until)
+        .bind::<diesel::sql_types::Timestamp, _>(locked_until.to_diesel())
         .execute(&mut *connection)
         .await?;
         Ok(())
     }
 
     pub fn is_locked(&self) -> bool {
-        self.locked_until
-            .is_some_and(|until| until > Utc::now().naive_utc())
+        self.locked_until.is_some_and(|until| until > utc_now())
     }
 
     /// Deletes a user of the given tenant.

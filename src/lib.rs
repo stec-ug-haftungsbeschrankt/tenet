@@ -49,6 +49,7 @@ mod storage;
 /// Kinds of storage.
 pub mod storage_type;
 mod tenant;
+mod time;
 mod token;
 mod user;
 mod validation;
@@ -397,6 +398,9 @@ mod passkey_tests;
 
 #[cfg(test)]
 mod isolation_tests;
+
+#[cfg(test)]
+mod time_tests;
 
 #[cfg(test)]
 mod update_tests;
@@ -1161,7 +1165,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            let now = chrono::Utc::now().naive_utc();
+            let now = crate::time::utc_now();
             for updated_at in [
                 tenet.get_tenant_by_id(tenant.id).await.unwrap().updated_at,
                 tenant.get_user_by_id(user.id).await.unwrap().updated_at,
@@ -1177,8 +1181,8 @@ mod tests {
                     .updated_at,
                 tenant.get_role_by_id(role.id).await.unwrap().updated_at,
             ] {
-                let age = now - updated_at.expect("updated_at not set");
-                assert!(age.num_minutes().abs() < 5, "{age}");
+                let age = now.duration_since(updated_at.expect("updated_at not set"));
+                assert!(age.as_mins().abs() < 5, "{age:?}");
             }
         })
         .await;

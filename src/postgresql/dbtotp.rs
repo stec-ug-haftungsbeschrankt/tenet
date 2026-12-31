@@ -1,6 +1,7 @@
-use chrono::Utc;
+use crate::time::utc_now;
 use diesel::prelude::*;
 use diesel_async::RunQueryDsl;
+use jiff_diesel::ToDiesel;
 use uuid::Uuid;
 
 use super::database::{self, Pool};
@@ -51,7 +52,7 @@ pub async fn enroll(
             totp::user_id.eq(user_id),
             totp::db_tenant_id.eq(tenant_id),
             totp::secret.eq(secret),
-            totp::created_at.eq(Utc::now().naive_utc()),
+            totp::created_at.eq(utc_now().to_diesel()),
         ))
         .execute(&mut *connection)
         .await?;

@@ -1,6 +1,6 @@
+use crate::time::utc_now;
+use jiff::civil::DateTime;
 use std::str::FromStr;
-
-use chrono::{NaiveDateTime, Utc};
 
 use crate::{
     EncryptionKey, TenetError, postgresql::dbstorage::DbStorage, storage_type::StorageType,
@@ -27,9 +27,11 @@ pub struct Storage {
     /// Table name prefix, for prefix storages.
     pub table_prefix: Option<String>,
     /// When the record was created (UTC).
-    pub created_at: NaiveDateTime,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: DateTime,
     /// When the record last changed (UTC).
-    pub updated_at: Option<NaiveDateTime>,
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub updated_at: Option<DateTime>,
     /// The tenant the record belongs to.
     pub db_tenant_id: uuid::Uuid,
 }
@@ -93,7 +95,7 @@ impl Storage {
             connection_string: None,
             schema: None,
             table_prefix: None,
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             updated_at: None,
             db_tenant_id: tenant_id,
         }
@@ -108,7 +110,7 @@ impl Storage {
             connection_string: None,
             schema: None,
             table_prefix: None,
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             updated_at: None,
             db_tenant_id: tenant_id,
         }
@@ -126,7 +128,7 @@ impl Storage {
             connection_string: Some(connection_string.into()),
             schema: None,
             table_prefix: None,
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             updated_at: None,
             db_tenant_id: tenant_id,
         }
@@ -145,7 +147,7 @@ impl Storage {
             connection_string: Some(connection_string.into()),
             schema: Some(schema.into()),
             table_prefix: None,
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             updated_at: None,
             db_tenant_id: tenant_id,
         }
@@ -164,7 +166,7 @@ impl Storage {
             connection_string: Some(connection_string.into()),
             schema: None,
             table_prefix: Some(table_prefix.into()),
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             updated_at: None,
             db_tenant_id: tenant_id,
         }

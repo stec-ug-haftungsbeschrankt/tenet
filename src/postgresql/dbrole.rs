@@ -1,7 +1,8 @@
-use chrono::{NaiveDateTime, Utc};
+use crate::time::utc_now;
 use diesel::prelude::*;
 use diesel::{self, Insertable, Queryable};
 use diesel_async::RunQueryDsl;
+use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -32,8 +33,10 @@ pub struct DbRole {
     pub role_type: String,
     pub user_id: uuid::Uuid,
     pub application_id: uuid::Uuid,
-    pub created_at: NaiveDateTime,
-    pub updated_at: Option<NaiveDateTime>,
+    #[diesel(deserialize_as = jiff_diesel::DateTime, serialize_as = jiff_diesel::DateTime)]
+    pub created_at: DateTime,
+    #[diesel(deserialize_as = jiff_diesel::NullableDateTime, serialize_as = jiff_diesel::NullableDateTime)]
+    pub updated_at: Option<DateTime>,
     pub db_tenant_id: uuid::Uuid,
 }
 
@@ -44,7 +47,7 @@ impl From<DbRoleMessage> for DbRole {
             role_type: role.role_type,
             user_id: role.user_id,
             application_id: role.application_id,
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             updated_at: None,
             db_tenant_id: role.db_tenant_id,
         }

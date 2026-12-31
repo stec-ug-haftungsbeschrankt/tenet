@@ -1,6 +1,6 @@
+use crate::time::utc_now;
+use jiff::civil::DateTime;
 use std::str::FromStr;
-
-use chrono::{NaiveDateTime, Utc};
 
 use crate::{
     TenetError, application_type::ApplicationType, postgresql::dbapplication::DbApplication,
@@ -16,9 +16,11 @@ pub struct Application {
     /// The storage of the application's data, if any.
     pub storage_id: Option<uuid::Uuid>,
     /// When the record was created (UTC).
-    pub created_at: NaiveDateTime,
+    #[serde(serialize_with = "crate::time::serialize")]
+    pub created_at: DateTime,
     /// When the record last changed (UTC).
-    pub updated_at: Option<NaiveDateTime>,
+    #[serde(serialize_with = "crate::time::serialize_option")]
+    pub updated_at: Option<DateTime>,
     /// The tenant the record belongs to.
     pub db_tenant_id: uuid::Uuid,
 }
@@ -56,7 +58,7 @@ impl Application {
             id: uuid::Uuid::new_v4(),
             application_type,
             storage_id: Some(storage_id),
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             updated_at: None,
             db_tenant_id: tenant_id,
         }

@@ -24,13 +24,14 @@ all-features = true
 webauthn-rs = { version = "0.6.3", features = ["danger-allow-state-serialisation"], optional = true }
 thiserror = "2.0.20"
 uuid = { version = "1.26.0", features = ["v4", "serde"] }
-chrono = { version = "0.4.45", features = ["serde"] }
+jiff = { version = "1.1", features = ["serde"] }
+jiff-diesel = { version = "1.0", features = ["postgres"] }
 
 serde = "1.0.229"
 serde_json = "1.0.151"
 serde_derive = "1.0.229"
 
-diesel = { version = "2.4", default-features = false, features = ["32-column-tables", "postgres_backend", "uuid", "chrono"] }
+diesel = { version = "2.4", default-features = false, features = ["32-column-tables", "postgres_backend", "uuid"] }
 diesel-async = { version = "0.10.1", features = ["postgres", "bb8", "async-connection-wrapper"] }
 diesel_migrations = "2.3.2"
 

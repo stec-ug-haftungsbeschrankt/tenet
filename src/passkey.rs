@@ -1,8 +1,9 @@
 //! Passkeys and security keys (WebAuthn) as a second factor.
 
+use crate::time::utc_now;
+use jiff_diesel::ToDiesel;
 use std::{sync::Arc, time::Duration};
 
-use chrono::{NaiveDateTime, Utc};
 use diesel::prelude::*;
 use diesel_async::RunQueryDsl;
 use serde::{Serialize, de::DeserializeOwned};
@@ -67,13 +68,13 @@ impl Tenant {
                 webauthn_states::db_tenant_id.eq(self.id),
                 webauthn_states::token_hash.eq(token_hash),
                 webauthn_states::state.eq(&state),
-                webauthn_states::expires_at.eq(expires_at),
+                webauthn_states::expires_at.eq(expires_at.to_diesel()),
             ))
             .on_conflict((webauthn_states::user_id, webauthn_states::token_hash))
             .do_update()
             .set((
                 webauthn_states::state.eq(&state),
-                webauthn_states::expires_at.eq(expires_at),
+                webauthn_states::expires_at.eq(expires_at.to_diesel()),
             ))
             .execute(&mut *connection)
             .await?;
@@ -87,7 +88,7 @@ impl Tenant {
         token_hash: &[u8],
     ) -> Result<T, TenetError> {
         let mut connection = database::connection(self.pool()?).await?;
-        let (state, expires_at): (String, NaiveDateTime) = diesel::delete(
+        let (state, expires_at): (String, jiff_diesel::DateTime) = diesel::delete(
             webauthn_states::table
                 .filter(webauthn_states::user_id.eq(user_id))
                 .filter(webauthn_states::db_tenant_id.eq(self.id))
@@ -96,7 +97,7 @@ impl Tenant {
         .returning((webauthn_states::state, webauthn_states::expires_at))
         .get_result(&mut *connection)
         .await?;
-        if expires_at <= Utc::now().naive_utc() {
+        if expires_at.to_jiff() <= utc_now() {
             return Err(TenetError::NotFoundError);
         }
         Ok(serde_json::from_str(&state)?)
@@ -149,7 +150,7 @@ impl Tenant {
         let info = PasskeyInfo {
             id: Uuid::new_v4(),
             name,
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             last_used_at: None,
         };
         let mut connection = database::connection(self.pool()?).await?;
@@ -161,7 +162,7 @@ impl Tenant {
                 passkeys::name.eq(&info.name),
                 passkeys::credential_id.eq(AsRef::<[u8]>::as_ref(key.cred_id())),
                 passkeys::credential.eq(serde_json::to_string(&key)?),
-                passkeys::created_at.eq(info.created_at),
+                passkeys::created_at.eq(info.created_at.to_diesel()),
             ))
             .execute(&mut *connection)
             .await?;
@@ -245,7 +246,7 @@ impl Tenant {
             .filter(passkeys::id.eq(id))
             .set((
                 passkeys::credential.eq(updated),
-                passkeys::last_used_at.eq(Utc::now().naive_utc()),
+                passkeys::last_used_at.eq(utc_now().to_diesel()),
             ))
             .execute(&mut *connection)
             .await?;

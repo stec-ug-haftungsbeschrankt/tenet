@@ -1,6 +1,8 @@
-use chrono::{NaiveDateTime, Utc};
+use crate::time::utc_now;
 use diesel::prelude::*;
 use diesel_async::RunQueryDsl;
+use jiff::civil::DateTime;
+use jiff_diesel::ToDiesel;
 use uuid::Uuid;
 
 use super::database::{self, Pool};
@@ -31,8 +33,10 @@ struct DbToken<'a> {
     id: Uuid,
     purpose: &'a str,
     token_hash: &'a [u8],
-    created_at: NaiveDateTime,
-    expires_at: NaiveDateTime,
+    #[diesel(deserialize_as = jiff_diesel::DateTime, serialize_as = jiff_diesel::DateTime)]
+    created_at: DateTime,
+    #[diesel(deserialize_as = jiff_diesel::DateTime, serialize_as = jiff_diesel::DateTime)]
+    expires_at: DateTime,
     user_id: Uuid,
     db_tenant_id: Uuid,
 }
@@ -44,7 +48,7 @@ pub async fn create(
     user_id: Uuid,
     purpose: Purpose,
     token_hash: &[u8],
-    expires_at: NaiveDateTime,
+    expires_at: DateTime,
 ) -> Result<(), TenetError> {
     let mut connection = database::connection(pool).await?;
     diesel::delete(
@@ -60,7 +64,7 @@ pub async fn create(
             id: Uuid::new_v4(),
             purpose: purpose.name(),
             token_hash,
-            created_at: Utc::now().naive_utc(),
+            created_at: utc_now(),
             expires_at,
             user_id,
             db_tenant_id: tenant_id,
@@ -84,7 +88,7 @@ pub async fn consume(
             .filter(user_tokens::token_hash.eq(token_hash))
             .filter(user_tokens::db_tenant_id.eq(tenant_id))
             .filter(user_tokens::purpose.eq(purpose.name()))
-            .filter(user_tokens::expires_at.gt(Utc::now().naive_utc())),
+            .filter(user_tokens::expires_at.gt(utc_now().to_diesel())),
     )
     .returning(user_tokens::user_id)
     .get_result(&mut *connection)
@@ -104,7 +108,7 @@ pub async fn find(
         .filter(user_tokens::token_hash.eq(token_hash))
         .filter(user_tokens::db_tenant_id.eq(tenant_id))
         .filter(user_tokens::purpose.eq(purpose.name()))
-        .filter(user_tokens::expires_at.gt(Utc::now().naive_utc()))
+        .filter(user_tokens::expires_at.gt(utc_now().to_diesel()))
         .select(user_tokens::user_id)
         .first(&mut *connection)
         .await?;
