@@ -385,6 +385,9 @@ struct ReadmeDoctests;
 mod account_tests;
 
 #[cfg(test)]
+mod api_tests;
+
+#[cfg(test)]
 mod backend_tests;
 
 #[cfg(test)]

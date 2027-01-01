@@ -141,3 +141,20 @@ async fn postgres_storages_are_created_test() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn unusable_database_connection_strings_are_rejected_test() {
+    test_harness(async |url| {
+        let tenant = tenant(&url, None).await;
+        let (server, _) = url.rsplit_once('/').unwrap();
+        for connection_string in ["not a connection string", server] {
+            let input = Storage::new_postgresql_database(connection_string, tenant.id);
+            let stored = tenant.add_storage(&input).await.unwrap();
+            assert!(
+                rejected(tenant.provision_storage(stored.id).await),
+                "{connection_string}"
+            );
+        }
+    })
+    .await;
+}
